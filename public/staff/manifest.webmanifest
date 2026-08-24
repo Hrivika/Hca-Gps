@@ -1,0 +1,14 @@
+{
+  "name": "HCA Delivery",
+  "short_name": "HCA",
+  "description": "Delivery jobs and shift tracking for field staff",
+  "start_url": "/staff/",
+  "scope": "/staff/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0f1419",
+  "theme_color": "#0f1419",
+  "icons": [
+    { "src": "/staff/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}

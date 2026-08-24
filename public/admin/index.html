@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0f1419">
+<title>HCA GPS — Control Room</title>
+<link rel="icon" href="/staff/icon.svg">
+<link rel="stylesheet" href="/vendor/leaflet/leaflet.css">
+<link rel="stylesheet" href="/shared/app.css">
+<link rel="stylesheet" href="/admin/admin.css">
+</head>
+<body>
+
+<!-- ------------------------------- login ------------------------------- -->
+<section id="login" class="login-screen" hidden>
+  <form id="login-form" class="card login-card stack">
+    <div class="logo">HCA<span>GPS</span></div>
+    <p class="muted" style="margin:0 0 10px">Manager sign in</p>
+    <div class="field">
+      <label for="email">Email</label>
+      <input id="email" type="email" autocomplete="username" required>
+    </div>
+    <div class="field">
+      <label for="password">Password</label>
+      <input id="password" type="password" autocomplete="current-password" required>
+    </div>
+    <button class="btn btn-primary btn-lg btn-block" type="submit">Sign in</button>
+    <p id="login-error" class="login-error" hidden></p>
+  </form>
+</section>
+
+<!-- --------------------------------- app -------------------------------- -->
+<div id="app" hidden>
+  <header class="appbar">
+    <div class="logo sm">HCA<span>GPS</span></div>
+    <nav class="tabs">
+      <button class="tab active" data-view="live">Live map</button>
+      <button class="tab" data-view="deliveries">Deliveries</button>
+      <button class="tab" data-view="reports">Reports</button>
+      <button class="tab" data-view="replay">Route replay</button>
+      <button class="tab" data-view="setup">Team &amp; setup</button>
+    </nav>
+    <div class="row">
+      <span id="conn" class="pill" title="Live connection">connecting…</span>
+      <button id="alerts-btn" class="btn btn-ghost">
+        Alerts <span id="alert-count" class="badge" hidden>0</span>
+      </button>
+      <button id="logout" class="btn btn-ghost">Sign out</button>
+    </div>
+  </header>
+
+  <!-- ------------------------------- live ------------------------------ -->
+  <section class="view active" id="view-live">
+    <aside class="sidebar">
+      <div class="sidebar-head">
+        <h3>Staff</h3>
+        <span id="on-shift-count" class="pill">0 on shift</span>
+      </div>
+      <div id="staff-list" class="staff-list"></div>
+    </aside>
+    <div class="map-wrap">
+      <div id="map"></div>
+      <div id="map-legend" class="legend">
+        <span><i class="dot s-moving"></i>Moving</span>
+        <span><i class="dot s-at_customer"></i>At customer</span>
+        <span><i class="dot s-at_depot"></i>At depot</span>
+        <span><i class="dot s-stopped"></i>Stopped</span>
+        <span><i class="dot s-idle_long"></i>Idle too long</span>
+        <span><i class="dot s-break"></i>On break</span>
+        <span><i class="dot s-offline"></i>No signal</span>
+      </div>
+    </div>
+    <aside id="detail" class="detail-panel" hidden></aside>
+  </section>
+
+  <!-- ---------------------------- deliveries --------------------------- -->
+  <section class="view" id="view-deliveries">
+    <div class="page">
+      <div class="page-head">
+        <h2>Deliveries</h2>
+        <div class="row">
+          <select id="task-filter" style="width:auto">
+            <option value="open">Open jobs</option>
+            <option value="all">Everything today</option>
+            <option value="delivered">Delivered</option>
+            <option value="failed">Not delivered</option>
+          </select>
+          <button id="new-task" class="btn btn-primary">Add delivery</button>
+        </div>
+      </div>
+      <div id="task-table"></div>
+    </div>
+  </section>
+
+  <!-- ------------------------------ reports ---------------------------- -->
+  <section class="view" id="view-reports">
+    <div class="page">
+      <div class="page-head">
+        <h2>Daily report</h2>
+        <div class="row">
+          <input id="report-from" type="date" style="width:auto">
+          <span class="faint">to</span>
+          <input id="report-to" type="date" style="width:auto">
+          <button id="report-run" class="btn">Show</button>
+          <button id="report-csv" class="btn">Download CSV</button>
+        </div>
+      </div>
+      <div id="report-totals" class="stat-row"></div>
+      <div id="report-table"></div>
+    </div>
+  </section>
+
+  <!-- ------------------------------ replay ----------------------------- -->
+  <section class="view" id="view-replay">
+    <div class="replay-head">
+      <select id="replay-staff" style="width:auto"></select>
+      <input id="replay-date" type="date" style="width:auto">
+      <button id="replay-load" class="btn">Load day</button>
+      <button id="replay-play" class="btn btn-primary" disabled>▶ Play</button>
+      <input id="replay-slider" type="range" min="0" max="100" value="0" class="grow" disabled>
+      <span id="replay-time" class="mono faint">—</span>
+    </div>
+    <div id="replay-map" class="replay-map"></div>
+    <div id="replay-summary" class="replay-summary"></div>
+  </section>
+
+  <!-- ------------------------------- setup ----------------------------- -->
+  <section class="view" id="view-setup">
+    <div class="page setup-grid">
+      <div>
+        <div class="page-head"><h2>Staff</h2><button id="new-staff" class="btn btn-primary">Add staff</button></div>
+        <div id="staff-admin"></div>
+      </div>
+      <div>
+        <div class="page-head"><h2>Depots &amp; zones</h2><button id="new-fence" class="btn">Add zone</button></div>
+        <div id="fence-admin"></div>
+        <div class="page-head" style="margin-top:28px"><h2>Tracking rules</h2></div>
+        <div id="settings-form" class="card"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ------------------------------ alerts ----------------------------- -->
+  <aside id="alerts-panel" class="alerts-panel" hidden>
+    <div class="sidebar-head">
+      <h3>Alerts</h3>
+      <div class="row">
+        <button id="alerts-clear" class="btn btn-ghost" style="padding:4px 8px">Mark all read</button>
+        <button id="alerts-close" class="btn btn-ghost" style="padding:4px 10px">✕</button>
+      </div>
+    </div>
+    <div id="alerts-list" class="alerts-list"></div>
+  </aside>
+</div>
+
+<div id="modal" class="modal-backdrop" hidden>
+  <div class="modal card" role="dialog" aria-modal="true"><div id="modal-body"></div></div>
+</div>
+
+<script src="/vendor/leaflet/leaflet.js"></script>
+<script src="/shared/api.js"></script>
+<script src="/admin/admin.js"></script>
+</body>
+</html>

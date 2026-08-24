@@ -1,0 +1,18 @@
+{
+  "name": "hca-gps",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Live GPS tracking, delivery task management and productivity reporting for field delivery staff.",
+  "type": "commonjs",
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "scripts": {
+    "start": "node server/index.js",
+    "seed": "node server/seed.js",
+    "demo": "node server/seed.js --demo && node server/index.js",
+    "simulate": "node server/simulate.js",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {}
+}

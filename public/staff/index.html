@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
+<meta name="theme-color" content="#0f1419">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>HCA Delivery</title>
+<link rel="icon" href="/staff/icon.svg">
+<link rel="apple-touch-icon" href="/staff/icon.svg">
+<link rel="manifest" href="/staff/manifest.webmanifest">
+<link rel="stylesheet" href="/shared/app.css">
+<link rel="stylesheet" href="/staff/staff.css">
+</head>
+<body>
+
+<!-- ------------------------------- login ------------------------------- -->
+<section id="login" class="screen">
+  <div class="login-wrap">
+    <div class="logo">HCA<span>GPS</span></div>
+    <p class="muted login-sub">Delivery staff sign in</p>
+    <form id="login-form" class="stack" autocomplete="off">
+      <div class="field">
+        <label for="code">Staff code</label>
+        <input id="code" name="code" inputmode="text" autocapitalize="characters"
+               placeholder="D01" required>
+      </div>
+      <div class="field">
+        <label for="pin">PIN</label>
+        <input id="pin" name="pin" type="password" inputmode="numeric"
+               pattern="[0-9]*" placeholder="••••" required>
+      </div>
+      <button class="btn btn-primary btn-lg btn-block" type="submit">Sign in</button>
+      <p id="login-error" class="login-error" hidden></p>
+    </form>
+  </div>
+</section>
+
+<!-- -------------------------------- main -------------------------------- -->
+<section id="main" class="screen" hidden>
+  <header class="topbar">
+    <div class="grow">
+      <div class="row" style="gap:8px">
+        <span id="status-dot" class="dot s-off_duty"></span>
+        <strong id="staff-name">—</strong>
+      </div>
+      <div id="status-line" class="faint topbar-sub">Off duty</div>
+    </div>
+    <button id="logout" class="btn btn-ghost" title="Sign out" aria-label="Sign out">⏻</button>
+  </header>
+
+  <div id="gps-bar" class="gps-bar" hidden>
+    <span id="gps-icon">◉</span>
+    <span id="gps-text" class="grow truncate">Getting your location…</span>
+    <span id="queue-badge" class="pill" hidden>0 queued</span>
+  </div>
+
+  <main class="content">
+    <!-- shift control -->
+    <div class="card shift-card">
+      <div class="spread">
+        <div>
+          <div class="faint tiny">SHIFT</div>
+          <div id="shift-time" class="shift-time">Not started</div>
+        </div>
+        <div class="shift-stats">
+          <div><strong id="stat-km">0.0</strong><span class="faint tiny"> km</span></div>
+          <div><strong id="stat-done">0</strong><span class="faint tiny"> delivered</span></div>
+        </div>
+      </div>
+      <button id="shift-btn" class="btn btn-primary btn-lg btn-block" style="margin-top:14px">
+        Start shift
+      </button>
+      <button id="break-btn" class="btn btn-block" style="margin-top:8px" hidden>
+        Take a break
+      </button>
+    </div>
+
+    <div class="section-head">
+      <h3>Today's deliveries</h3>
+      <span id="task-count" class="pill">0</span>
+    </div>
+    <div id="tasks" class="stack"></div>
+  </main>
+</section>
+
+<!-- ------------------------------ task sheet ---------------------------- -->
+<div id="sheet" class="sheet-backdrop" hidden>
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-customer">
+    <div class="sheet-handle"></div>
+    <div id="sheet-body"></div>
+  </div>
+</div>
+
+<script src="/shared/api.js"></script>
+<script src="/staff/staff.js"></script>
+</body>
+</html>

@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0f1419">
+<title>HCA GPS</title>
+<link rel="icon" href="/staff/icon.svg">
+<link rel="stylesheet" href="/shared/app.css">
+<style>
+  body { display: grid; place-items: center; min-height: 100dvh; padding: 24px; }
+  .wrap { width: 100%; max-width: 420px; text-align: center; }
+  .logo { font-size: 40px; font-weight: 800; letter-spacing: -.03em; }
+  .logo span { color: var(--brand); }
+  .tag { color: var(--muted); margin: 6px 0 30px; }
+  .choice {
+    display: block; text-decoration: none; color: inherit; text-align: left;
+    background: var(--surface); border: 1px solid var(--line);
+    border-radius: var(--radius); padding: 18px 20px; margin-bottom: 12px;
+    transition: border-color .15s, transform .05s;
+  }
+  .choice:hover { border-color: var(--brand-dark); }
+  .choice:active { transform: translateY(1px); }
+  .choice strong { display: block; font-size: 16px; }
+  .choice span { color: var(--muted); font-size: 13.5px; }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="logo">HCA<span>GPS</span></div>
+    <p class="tag">Live tracking and delivery proof for field staff</p>
+
+    <a class="choice" href="/staff/">
+      <strong>I am delivering today →</strong>
+      <span>Sign in with your staff code and PIN</span>
+    </a>
+
+    <a class="choice" href="/admin/">
+      <strong>I am managing the team →</strong>
+      <span>Live map, alerts and daily reports</span>
+    </a>
+  </div>
+</body>
+</html>

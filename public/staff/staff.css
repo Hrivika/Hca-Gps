@@ -1,0 +1,108 @@
+/* Staff app — built for a phone held in one hand, in daylight, in a van. */
+body { overscroll-behavior-y: contain; }
+.screen { min-height: 100dvh; display: flex; flex-direction: column; }
+
+/* --------------------------------- login ---------------------------------- */
+.login-wrap {
+  margin: auto;
+  width: 100%;
+  max-width: 340px;
+  padding: 24px 22px calc(24px + env(safe-area-inset-bottom));
+}
+.logo { font-size: 34px; font-weight: 800; letter-spacing: -.03em; }
+.logo span { color: var(--brand); }
+.login-sub { margin: 4px 0 26px; }
+.login-error {
+  background: #7f1d1d; border: 1px solid #b91c1c; color: #fee2e2;
+  padding: 10px 12px; border-radius: var(--radius-sm); margin: 0; font-size: 14px;
+}
+#login input { padding: 14px; font-size: 17px; }
+#pin { letter-spacing: .4em; }
+
+/* --------------------------------- shell ---------------------------------- */
+.topbar {
+  display: flex; align-items: center; gap: 10px;
+  padding: calc(12px + env(safe-area-inset-top)) 16px 12px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+  position: sticky; top: 0; z-index: 20;
+}
+.topbar-sub { font-size: 12.5px; margin-top: 2px; }
+.content { padding: 14px 14px calc(28px + env(safe-area-inset-bottom)); flex: 1; }
+
+.gps-bar {
+  display: flex; align-items: center; gap: 8px;
+  padding: 7px 16px; font-size: 12.5px;
+  background: var(--surface-2); border-bottom: 1px solid var(--line);
+  color: var(--muted);
+  position: sticky; top: 0; z-index: 19;
+}
+.gps-bar.warn { background: #422006; color: #fde68a; border-color: #78350f; }
+.gps-bar.bad { background: #450a0a; color: #fecaca; border-color: #7f1d1d; }
+#gps-icon { color: var(--ok); }
+.gps-bar.warn #gps-icon { color: var(--warn); }
+.gps-bar.bad #gps-icon { color: var(--danger); }
+
+.tiny { font-size: 10.5px; letter-spacing: .08em; font-weight: 700; }
+.shift-card { padding: 16px; }
+.shift-time { font-size: 22px; font-weight: 700; margin-top: 2px; }
+.shift-stats { text-align: right; line-height: 1.5; }
+.shift-stats strong { font-size: 17px; }
+
+.section-head {
+  display: flex; align-items: center; justify-content: space-between;
+  margin: 22px 2px 10px;
+}
+.section-head h3 { font-size: 15px; }
+
+/* --------------------------------- tasks ---------------------------------- */
+.task {
+  background: var(--surface); border: 1px solid var(--line);
+  border-left: 4px solid var(--line);
+  border-radius: var(--radius); padding: 13px 14px;
+  cursor: pointer; transition: background .12s;
+}
+.task:active { background: var(--surface-2); }
+.task.t-started, .task.t-arrived { border-left-color: var(--info); }
+.task.t-delivered { border-left-color: var(--ok); opacity: .62; }
+.task.t-failed { border-left-color: var(--danger); opacity: .62; }
+.task-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.task-customer { font-weight: 650; font-size: 15.5px; }
+.task-address { color: var(--muted); font-size: 13px; margin-top: 3px; line-height: 1.35; }
+.task-meta { display: flex; gap: 8px; margin-top: 9px; flex-wrap: wrap; }
+
+/* --------------------------------- sheet ---------------------------------- */
+.sheet-backdrop {
+  position: fixed; inset: 0; background: rgba(0, 0, 0, .6);
+  z-index: 100; display: flex; align-items: flex-end;
+  animation: fade .18s ease;
+}
+@keyframes fade { from { opacity: 0 } }
+.sheet {
+  background: var(--surface); width: 100%;
+  border-radius: 20px 20px 0 0;
+  border-top: 1px solid var(--line);
+  padding: 8px 18px calc(22px + env(safe-area-inset-bottom));
+  max-height: 92dvh; overflow-y: auto;
+  animation: rise .22s cubic-bezier(.22, 1, .36, 1);
+}
+@keyframes rise { from { transform: translateY(100%) } }
+.sheet-handle {
+  width: 40px; height: 4px; border-radius: 2px;
+  background: var(--line); margin: 6px auto 16px;
+}
+.sheet h2 { font-size: 20px; margin-bottom: 4px; }
+.sheet-row { display: flex; gap: 10px; margin-top: 12px; }
+.sheet-row .btn { flex: 1; }
+.detail { display: flex; gap: 10px; padding: 11px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+.detail span:first-child { color: var(--faint); width: 82px; flex: none; }
+
+.photo-preview {
+  width: 100%; border-radius: var(--radius-sm); margin-top: 10px;
+  border: 1px solid var(--line); display: block;
+}
+.photo-btn {
+  border: 1.5px dashed var(--line); background: var(--surface-2);
+  border-radius: var(--radius-sm); padding: 18px; width: 100%;
+  color: var(--muted); font: inherit; font-weight: 600; cursor: pointer;
+}
