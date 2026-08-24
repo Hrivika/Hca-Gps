@@ -243,6 +243,8 @@ function renderBoard() {
         <div class="row">
           <span class="dot s-${s.status}"></span>
           <span class="name grow truncate">${esc(s.name)}</span>
+          ${s.device && !s.device.healthy
+            ? '<span title="This phone will stop reporting — see the driver\'s panel" style="font-size:12px">⚠️</span>' : ''}
           <span class="faint" style="font-size:11.5px">${s.on_shift ? fmtAgo(s.seconds_since_ping) : ''}</span>
         </div>
         <div class="sub c-${s.status}">${STATUS_LABEL[s.status] || s.status}${stopped}</div>
@@ -311,6 +313,8 @@ async function renderDetail() {
       ${row('Distance today', `${s.distance_km} km`)}
     </div>
 
+    ${deviceBlock(s.device)}
+
     ${s.current_task ? `
       <h4 style="margin:18px 0 8px;font-size:13px">Current delivery</h4>
       <div class="card" style="padding:12px">
@@ -357,6 +361,44 @@ async function renderDetail() {
       refreshBoard();
     });
   }
+}
+
+/**
+ * A phone set up wrongly stops reporting silently, so it is shown here next to
+ * the driver rather than buried in a settings page.
+ */
+function deviceBlock(device) {
+  if (!device) {
+    return `<div class="card" style="padding:11px;margin-top:16px">
+      <span class="faint" style="font-size:12.5px">
+        Using the browser app — location is only shared while the phone is unlocked
+        with the app open. Install the Android app for tracking in a pocket.
+      </span></div>`;
+  }
+
+  const problems = device.problems || [];
+  if (!problems.length) {
+    return `<div class="detail-list" style="margin-top:16px">
+      ${row('Phone', esc(device.model || device.platform || 'unknown'))}
+      ${row('App', esc(device.app_version || '—'))}
+      ${row('Background tracking', '<span class="c-moving">set up correctly</span>')}
+      ${device.queued ? row('Waiting to send', `${device.queued} points`) : ''}
+    </div>`;
+  }
+
+  return `
+    <h4 style="margin:18px 0 8px;font-size:13px">This phone needs attention</h4>
+    ${problems.map((p) => `
+      <div class="card" style="padding:11px;margin-bottom:8px;border-color:${
+        p.severity === 'high' ? '#7f1d1d' : p.severity === 'warn' ? '#78350f' : 'var(--line)'}">
+        <strong class="${p.severity === 'high' ? 'c-idle_long' : 'c-stopped'}" style="font-size:13px">
+          ${esc(p.title)}</strong>
+        <div class="faint" style="font-size:11.5px;margin-top:4px;line-height:1.45">${esc(p.fix)}</div>
+      </div>`).join('')}
+    <div class="faint" style="font-size:11px;margin-bottom:4px">
+      ${esc(device.model || '')} · app ${esc(device.app_version || '—')} ·
+      checked ${fmtAgo(device.reported_at ? (Date.now() - Date.parse(device.reported_at + 'Z')) / 1000 : null)}
+    </div>`;
 }
 
 const row = (k, v) =>

@@ -47,17 +47,22 @@ function normaliseTimestamp(recordedAt) {
 /* ------------------------------------------------------------------ *
  * Alerts
  * ------------------------------------------------------------------ */
-function raiseAlert({ staffId, type, severity = 'warn', message, lat, lng, refId = null, at = null }) {
+function raiseAlert({ staffId, type, severity = 'warn', message, lat, lng, refId = null, at = null, dedupeKey = null }) {
   const res = run(
-    `INSERT INTO alerts (staff_id, type, severity, message, lat, lng, ref_id, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-    staffId, type, severity, message, lat ?? null, lng ?? null, refId, at || iso()
+    `INSERT INTO alerts (staff_id, type, severity, message, lat, lng, ref_id, created_at, dedupe_key)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    staffId, type, severity, message, lat ?? null, lng ?? null, refId, at || iso(), dedupeKey
   );
   const alert = get('SELECT a.*, s.name AS staff_name FROM alerts a LEFT JOIN staff s ON s.id = a.staff_id WHERE a.id = ?',
     res.lastInsertRowid);
   publish('alert', alert);
   return alert;
 }
+
+/** True when the same condition was already reported inside the window. */
+const alertedFor = (staffId, dedupeKey, hours) =>
+  !!get(`SELECT 1 FROM alerts WHERE staff_id = ? AND dedupe_key = ?
+         AND created_at > datetime('now', ?) LIMIT 1`, staffId, dedupeKey, `-${hours} hours`);
 
 /** True when an alert of this type already exists for this stop/task. */
 const alertExists = (staffId, type, refId) =>
@@ -251,6 +256,10 @@ function ingest(staffId, ping, opts = {}) {
   // Device-reported speed is more reliable than one derived from two fixes.
   const reported = Number.isFinite(Number(ping.speed_kmh)) ? Number(ping.speed_kmh) : null;
   const speed = suspect ? 0 : (reported !== null ? reported : Math.min(implied, cfg.teleport_kmh));
+  // Android tells us outright when another app produced the fix.
+  const mocked = ping.mock === true || ping.mock === 1;
+  if (mocked) suspect = 'mock';
+
   const counts = accurate && !suspect && delta >= cfg.min_move_m;
   const isMoving = counts && speed >= cfg.moving_speed_kmh;
   const distance = counts ? delta : 0;
@@ -268,6 +277,14 @@ function ingest(staffId, ping, opts = {}) {
 
   const staff = get('SELECT name FROM staff WHERE id = ?', staffId);
   const who = staff ? staff.name : 'Staff';
+
+  if (mocked) {
+    raiseAlert({
+      staffId, type: 'mock_location', severity: 'high',
+      message: `${who}: the phone reported a location produced by a fake-GPS app`,
+      lat, lng, refId: res.lastInsertRowid, at
+    });
+  }
 
   if (suspect) {
     raiseAlert({
@@ -353,6 +370,8 @@ function liveState(staffId) {
     else status = 'moving';
   }
 
+  const device = require('./devices').forStaff(staffId);
+
   const today = new Date().toISOString().slice(0, 10);
   const done = get(
     `SELECT COUNT(*) n FROM tasks WHERE staff_id = ? AND status = 'delivered' AND date(completed_at) = ?`,
@@ -383,7 +402,20 @@ function liveState(staffId) {
     stopped_seconds: stop ? Math.round(secondsBetween(stop.started_at, iso())) : 0,
     current_task: task || null,
     delivered_today: done,
-    pending_tasks: pending
+    pending_tasks: pending,
+    device: device
+      ? {
+        platform: device.platform,
+        model: [device.manufacturer, device.model].filter(Boolean).join(' '),
+        app_version: device.app_version,
+        background_permission: !!device.background_permission,
+        battery_unrestricted: !!device.battery_unrestricted,
+        queued: device.queued,
+        reported_at: device.reported_at,
+        healthy: device.healthy,
+        problems: device.problems
+      }
+      : null
   };
 }
 
@@ -433,6 +465,6 @@ function startSweeper(intervalMs = 60000) {
 }
 
 module.exports = {
-  ingest, liveState, liveBoard, sweep, startSweeper, raiseAlert,
+  ingest, liveState, liveBoard, sweep, startSweeper, raiseAlert, alertedFor,
   classifyStop, closeStop, openStop, beginBreak, endBreak, iso, secondsBetween
 };

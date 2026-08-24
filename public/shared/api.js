@@ -2,8 +2,21 @@
    relies on its cookie. */
 const Api = (() => {
   const tokenKey = 'hca_token';
+  const serverKey = 'hca_server';
   const token = () => localStorage.getItem(tokenKey);
   const setToken = (t) => (t ? localStorage.setItem(tokenKey, t) : localStorage.removeItem(tokenKey));
+
+  /**
+   * In a browser the app is served by the server itself, so paths stay
+   * relative. Inside the Android app the pages come from the APK, so every
+   * call needs an absolute address — baked in at build time, or entered by the
+   * driver on first launch.
+   */
+  const base = () => localStorage.getItem(serverKey) || window.HCA_API_BASE || '';
+  const setBase = (url) => {
+    const clean = String(url || '').trim().replace(/\/+$/, '');
+    if (clean) localStorage.setItem(serverKey, clean); else localStorage.removeItem(serverKey);
+  };
 
   async function request(method, path, body) {
     const headers = {};
@@ -11,7 +24,7 @@ const Api = (() => {
     const t = token();
     if (t) headers.Authorization = `Bearer ${t}`;
 
-    const res = await fetch(path, {
+    const res = await fetch(base() + path, {
       method,
       headers,
       credentials: 'same-origin',
@@ -32,7 +45,7 @@ const Api = (() => {
   }
 
   return {
-    token, setToken,
+    token, setToken, base, setBase,
     get: (p) => request('GET', p),
     post: (p, b) => request('POST', p, b ?? {}),
     put: (p, b) => request('PUT', p, b ?? {}),

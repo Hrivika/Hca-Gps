@@ -106,3 +106,18 @@ body { overscroll-behavior-y: contain; }
   border-radius: var(--radius-sm); padding: 18px; width: 100%;
   color: var(--muted); font: inherit; font-weight: 600; cursor: pointer;
 }
+
+/* ------------------------- background-tracking setup ---------------------- */
+.setup-card { border-color: #78350f; background: #2a1d08; margin-bottom: 14px; }
+.setup-card.done { border-color: #065f46; background: #06251c; }
+.setup-icon { font-size: 18px; line-height: 1.2; }
+.setup-sub { font-size: 12.5px; margin: 4px 0 0; line-height: 1.45; }
+.setup-item {
+  display: flex; align-items: center; gap: 10px;
+  background: var(--surface-2); border: 1px solid var(--line);
+  border-radius: var(--radius-sm); padding: 11px 12px;
+}
+.setup-item .t { font-size: 13.5px; font-weight: 600; }
+.setup-item .f { font-size: 11.5px; color: var(--muted); margin-top: 3px; line-height: 1.4; }
+.setup-item .btn { padding: 7px 14px; flex: none; }
+.setup-item.ok { opacity: .55; }

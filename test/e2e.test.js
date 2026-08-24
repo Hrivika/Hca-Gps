@@ -376,6 +376,92 @@ describe('reporting', () => {
 });
 
 /* ------------------------------------------------------------------ */
+describe('background tracking from the app', () => {
+  const healthy = {
+    platform: 'android', manufacturer: 'Samsung', model: 'SM-A155F', osVersion: '14',
+    sdkInt: 34, appVersion: '1.0.0', locationPermission: true, backgroundPermission: true,
+    notificationsPermission: true, locationServicesOn: true, batteryUnrestricted: true,
+    needsAutostartSetup: false, serviceRunning: true, queued: 0, lastError: ''
+  };
+
+  test('a correctly set up phone reports clean and raises nothing', async () => {
+    const res = await asStaff('POST', '/api/staff/device', healthy);
+    assert.equal(res.status, 200);
+    assert.equal(res.data.device.healthy, true);
+    assert.deepEqual(res.data.device.problems, []);
+    assert.equal(get("SELECT COUNT(*) n FROM alerts WHERE staff_id = ? AND type = 'device'", staffId).n, 0);
+  });
+
+  test('a phone that will stop reporting in a pocket raises an alert', async () => {
+    const res = await asStaff('POST', '/api/staff/device',
+      { ...healthy, backgroundPermission: false, batteryUnrestricted: false, manufacturer: 'Xiaomi', needsAutostartSetup: true });
+    assert.equal(res.status, 200);
+    assert.equal(res.data.device.healthy, false);
+
+    const keys = res.data.device.problems.map((p) => p.key);
+    assert.ok(keys.includes('background_permission'), 'should flag background location');
+    assert.ok(keys.includes('battery'), 'should flag battery restriction');
+    assert.ok(keys.includes('autostart'), 'should flag autostart on a Xiaomi phone');
+
+    const alert = get("SELECT * FROM alerts WHERE staff_id = ? AND type = 'device' ORDER BY id DESC LIMIT 1", staffId);
+    assert.ok(alert, 'expected a device alert');
+    assert.equal(alert.severity, 'high');
+    assert.match(alert.message, /only shared while the app is open/i);
+  });
+
+  test('the same fault is not re-alerted all day, even as other faults shift', async () => {
+    const before = get("SELECT COUNT(*) n FROM alerts WHERE staff_id = ? AND type = 'device'", staffId).n;
+    // Same leading fault, different secondary faults and a different handset.
+    await asStaff('POST', '/api/staff/device', { ...healthy, backgroundPermission: false });
+    await asStaff('POST', '/api/staff/device',
+      { ...healthy, backgroundPermission: false, batteryUnrestricted: false, notificationsPermission: false });
+    const after = get("SELECT COUNT(*) n FROM alerts WHERE staff_id = ? AND type = 'device'", staffId).n;
+    assert.equal(after, before, 'a phone already reported must not fill the alert feed');
+  });
+
+  test('the dashboard shows the phone next to the driver', async () => {
+    const res = await asManager('GET', '/api/admin/board');
+    const me = res.data.board.find((s) => s.staff_id === staffId);
+    assert.ok(me.device, 'the live board should carry the device');
+    assert.equal(me.device.healthy, false);
+    assert.equal(me.device.background_permission, false);
+    assert.match(me.device.model, /Samsung|Xiaomi/);
+  });
+
+  test('a fix the phone knows is fake is caught and flagged', async () => {
+    const spot = geo.offset(DEPOT.lat, DEPOT.lng, 2500, 70);
+    await asStaff('POST', '/api/track', {
+      pings: [{ recorded_at: iso(0), lat: spot.lat, lng: spot.lng, accuracy_m: 4, speed_kmh: 30, mock: true }]
+    });
+    const ping = get('SELECT * FROM pings WHERE staff_id = ? ORDER BY id DESC LIMIT 1', staffId);
+    assert.equal(ping.suspect, 'mock');
+    assert.equal(ping.distance_m, 0, 'a faked fix must not count towards distance');
+
+    const alert = get("SELECT * FROM alerts WHERE staff_id = ? AND type = 'mock_location' ORDER BY id DESC LIMIT 1", staffId);
+    assert.ok(alert, 'expected a fake-GPS alert');
+    assert.equal(alert.severity, 'high');
+  });
+
+  test('the app origin is allowed through CORS, others are not', async () => {
+    const allowed = await fetch(base + '/api/track', {
+      method: 'OPTIONS',
+      headers: { Origin: 'https://localhost', 'Access-Control-Request-Method': 'POST' }
+    });
+    assert.equal(allowed.status, 204);
+    assert.equal(allowed.headers.get('access-control-allow-origin'), 'https://localhost');
+    // Never with cookies: staff calls carry a bearer token instead.
+    assert.equal(allowed.headers.get('access-control-allow-credentials'), null);
+
+    const blocked = await fetch(base + '/api/track', {
+      method: 'OPTIONS',
+      headers: { Origin: 'https://evil.example', 'Access-Control-Request-Method': 'POST' }
+    });
+    assert.equal(blocked.status, 403);
+    assert.equal(blocked.headers.get('access-control-allow-origin'), null);
+  });
+});
+
+/* ------------------------------------------------------------------ */
 describe('ending the day', () => {
   test('ending the shift closes the open stop and stops tracking', async () => {
     const res = await asStaff('POST', '/api/staff/shift/end', DEPOT);

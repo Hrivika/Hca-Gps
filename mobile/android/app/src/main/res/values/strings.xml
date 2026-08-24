@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">HCA Delivery</string>
+    <string name="title_activity_main">HCA Delivery</string>
+    <string name="package_name">com.hrivika.hcagps</string>
+    <string name="custom_url_scheme">com.hrivika.hcagps</string>
+</resources>

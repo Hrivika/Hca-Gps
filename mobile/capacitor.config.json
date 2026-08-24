@@ -1,0 +1,11 @@
+{
+  "appId": "com.hrivika.hcagps",
+  "appName": "HCA Delivery",
+  "webDir": "www",
+  "android": {
+    "allowMixedContent": false
+  },
+  "server": {
+    "androidScheme": "https"
+  }
+}

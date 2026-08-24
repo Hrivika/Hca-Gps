@@ -8,6 +8,7 @@ const { requireStaff } = require('../auth');
 const { json, readBody } = require('../http');
 const tracking = require('../tracking');
 const deliveries = require('../deliveries');
+const devices = require('../devices');
 const { publish } = require('../sse');
 
 const iso = tracking.iso;
@@ -99,6 +100,16 @@ module.exports = (router) => {
       tasks,
       settings: { ping_seconds_moving: 15, ping_seconds_idle: 60, ...settings() }
     });
+  });
+
+  /* --------------------------- device health ----------------------- */
+  /** The app reports how the phone is set up, so problems surface early. */
+  router.post('/api/staff/device', async (req, res) => {
+    const user = requireStaff(req, res); if (!user) return;
+    const report = await readBody(req);
+    const device = devices.record(user.id, report || {});
+    publish('board', tracking.liveBoard());
+    json(res, 200, { ok: true, device });
   });
 
   /* --------------------------- task actions ------------------------ */

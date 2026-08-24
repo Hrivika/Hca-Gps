@@ -166,6 +166,29 @@ CREATE TABLE IF NOT EXISTS alerts (
 );
 CREATE INDEX IF NOT EXISTS idx_alerts_time ON alerts(created_at DESC);
 
+-- How each driver's phone is set up. A phone with background location switched
+-- off will stop reporting the moment it goes in a pocket, and a manager needs
+-- to know that before the round starts rather than after it.
+CREATE TABLE IF NOT EXISTS devices (
+  staff_id                 INTEGER PRIMARY KEY REFERENCES staff(id) ON DELETE CASCADE,
+  platform                 TEXT,
+  manufacturer             TEXT,
+  model                    TEXT,
+  os_version               TEXT,
+  sdk_int                  INTEGER,
+  app_version              TEXT,
+  location_permission      INTEGER NOT NULL DEFAULT 0,
+  background_permission    INTEGER NOT NULL DEFAULT 0,
+  notifications_permission INTEGER NOT NULL DEFAULT 1,
+  location_services        INTEGER NOT NULL DEFAULT 0,
+  battery_unrestricted     INTEGER NOT NULL DEFAULT 0,
+  needs_autostart          INTEGER NOT NULL DEFAULT 0,
+  service_running          INTEGER NOT NULL DEFAULT 0,
+  queued                   INTEGER NOT NULL DEFAULT 0,
+  last_error               TEXT,
+  reported_at              TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
 CREATE TABLE IF NOT EXISTS settings (
   key   TEXT PRIMARY KEY,
   value TEXT NOT NULL
@@ -178,6 +201,21 @@ CREATE TABLE IF NOT EXISTS settings (
 const all = (sql, ...args) => db.prepare(sql).all(...args);
 const get = (sql, ...args) => db.prepare(sql).get(...args);
 const run = (sql, ...args) => db.prepare(sql).run(...args);
+
+/* ------------------------------------------------------------------ *
+ * Migrations
+ *
+ * CREATE TABLE IF NOT EXISTS leaves existing databases untouched, so columns
+ * added after a deployment need adding explicitly.
+ * ------------------------------------------------------------------ */
+function addColumnIfMissing(table, column, definition) {
+  const exists = all(`PRAGMA table_info(${table})`).some((c) => c.name === column);
+  if (!exists) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+}
+
+// Lets a repeated condition (a phone with the same fault) be reported once.
+addColumnIfMissing('alerts', 'dedupe_key', 'TEXT');
+db.exec('CREATE INDEX IF NOT EXISTS idx_alerts_dedupe ON alerts(staff_id, dedupe_key, created_at)');
 
 /* ------------------------------------------------------------------ *
  * Settings (tracking thresholds, editable from the dashboard)
@@ -214,4 +252,4 @@ function sessionSecret() {
   return secret;
 }
 
-module.exports = { db, all, get, run, settings, setSetting, sessionSecret };
+module.exports = { db, all, get, run, settings, setSetting, sessionSecret, addColumnIfMissing };

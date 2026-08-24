@@ -17,8 +17,12 @@ There are two apps and one server:
 
 | | Who uses it | Where |
 |---|---|---|
-| **Staff app** | Delivery staff, on their own phone | `/staff` |
+| **Staff app** | Delivery staff, on their own phone | `/staff`, or the Android app in [`mobile/`](mobile/) |
 | **Dashboard** | Owner / operations manager | `/admin` |
+
+The staff app runs in a phone browser, and as an **Android app that keeps
+reporting with the screen off and the phone in a pocket** — see
+[mobile/README.md](mobile/README.md) to build it.
 
 ---
 
@@ -61,6 +65,8 @@ your data:
 ```bash
 npm test
 ```
+
+To build the Android app, see [mobile/README.md](mobile/README.md).
 
 ---
 
@@ -127,6 +133,8 @@ new one, so the earlier time stays on the record.
 | **Left / entered a zone** | crossing a depot or restricted-area boundary |
 | **Not delivered** | a failed delivery, with the driver's reason |
 | **Late** | delivered after the promised time |
+| **Fake GPS** (app) | Android itself reports the fix came from a mock-location app |
+| **Phone set up wrongly** | a driver's phone will stop reporting — background location off, battery saver on, autostart disabled |
 
 Every threshold is editable under **Team & setup → Tracking rules**; nothing is
 hard-coded.
@@ -188,29 +196,37 @@ browser console.
 
 ---
 
-## The one thing to know before you rely on it
+## Two ways to run the staff app
 
-**A web app can only report location while it is open on screen.** When the
-phone is locked or the driver switches to WhatsApp, the browser suspends GPS
-and points stop arriving. The app does what it can — it holds a screen wake
-lock during a shift, queues points while there is no signal and sends them when
-coverage returns, and raises a *tracking gap* alert so a manager can see the
-hole rather than being quietly misled.
+**The browser app** works on any phone with no installation: open the address,
+add it to the home screen, done. Its limit is a hard one — a web page can only
+report a location while it is open on screen, so when the phone locks or the
+driver switches to WhatsApp, the browser suspends GPS and points stop arriving.
+It holds a screen wake lock, queues points through dead zones, and the server
+raises a *tracking gap* alert so you see the hole rather than being quietly
+misled. It suits a driver with the phone in a windscreen cradle.
 
-In practice this works if drivers keep the phone in a windscreen cradle with the
-app open, which most already do for navigation. If you need location while the
-phone is in a pocket, that requires a native Android/iOS app; the server and its
-API here are already built for it, so only the phone app would need replacing.
+**The Android app** ([`mobile/`](mobile/)) removes that limit. Location is
+collected by a background service with a persistent notification, which Android
+keeps running with the screen off, and which survives the app's own interface
+being closed, the phone being rebooted, and — with one manufacturer setting —
+the battery managers that Xiaomi, Oppo and Vivo ship. Points are written to
+disk the moment they arrive and deleted only once the server confirms them, so
+an hour out of coverage costs a delay and nothing else.
+
+Because that setup can be got wrong silently, each phone reports its own
+configuration and the dashboard says so plainly — *"Imran's phone: location is
+only shared while the app is open"* — with the fix, on the morning it matters
+rather than the evening it cost you.
 
 Two smaller points, in the same spirit of not overselling:
 
 - Consumer GPS is accurate to roughly 5–20 m in the open and much worse between
   tall buildings. The thresholds allow for this, but a single fix is never proof
   of anything on its own.
-- A determined person can install a fake-GPS app. The impossible-jump check
-  catches the careless use of one; it is a deterrent, not a guarantee.
-
----
+- The Android app asks the operating system whether a fix came from a
+  fake-GPS app and flags it when it did, which is solid. The browser app only
+  has the impossible-jump check, which catches careless use and no more.
 
 ## Tracking people, fairly
 
@@ -246,6 +262,7 @@ the login endpoints.
 | `POST /api/track` | `{pings: [...]}` — a batch of points |
 | `GET /api/staff/me/day` | today's shift, tasks and live state |
 | `POST /api/staff/tasks/:id/status` | `started` \| `arrived` \| `delivered` \| `failed` |
+| `POST /api/staff/device` | how the phone is configured, for the health warnings |
 | `GET /api/staff/me/scorecard` | the driver's own figures |
 
 **Manager**
@@ -272,15 +289,17 @@ server/
   index.js        HTTP server and routing
   tracking.js     the engine: stops, idle classification, alerts
   deliveries.js   completing a delivery (shared by the app and the simulator)
+  devices.js      whether a driver's phone can actually track in the background
   reports.js      scorecards, trails, CSV
-  db.js           schema and settings
+  db.js           schema, settings and migrations
   geo.js          distance and bearing maths
   simulate.js     generates a believable day of field work
 public/
-  staff/          the phone app (installable, works offline)
+  staff/          the phone app (works in a browser, and inside the Android app)
   admin/          the dashboard
+mobile/           the Android app: background tracking that survives a locked screen
 test/
-  e2e.test.js     29 tests against the real HTTP API
+  e2e.test.js     35 tests against the real HTTP API
 ```
 
 Maps use [Leaflet](https://leafletjs.com) (BSD-2-Clause), vendored in

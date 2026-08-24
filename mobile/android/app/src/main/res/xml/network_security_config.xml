@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    The server must be reached over HTTPS: browsers and Android alike refuse to
+    treat plain HTTP as trustworthy, and a driver's session token travels on
+    every request.
+
+    To test against a server on your own network that has no certificate yet,
+    uncomment the block below and put your machine's address in it. Remove it
+    again before giving the app to anyone.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+
+    <!--
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="true">192.168.1.50</domain>
+    </domain-config>
+    -->
+</network-security-config>

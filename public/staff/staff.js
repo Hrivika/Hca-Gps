@@ -5,6 +5,34 @@
 'use strict';
 
 const QUEUE_KEY = 'hca_queue';
+
+/* ==========================================================================
+   Native bridge
+   In the installed app a background service does the tracking, so it keeps
+   running with the screen off and the phone in a pocket. In a browser the page
+   does it itself, which only works while the app is on screen.
+   ========================================================================== */
+const Native = {
+  available() {
+    return !!(window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function'
+      && window.Capacitor.isNativePlatform() && this.plugin());
+  },
+  plugin() {
+    return window.Capacitor && window.Capacitor.Plugins ? window.Capacitor.Plugins.HcaTracker : null;
+  },
+  async call(method, args) {
+    const plugin = this.plugin();
+    if (!plugin || typeof plugin[method] !== 'function') return null;
+    try { return await plugin[method](args || {}); }
+    catch (err) { console.warn('native ' + method, err); return null; }
+  },
+  status() { return this.call('status'); },
+  start(args) { return this.call('start', args); },
+  stop() { return this.call('stop'); },
+  report() { return this.call('reportDeviceStatus'); }
+};
+
+const isNative = Native.available();
 const state = {
   staff: null,
   shift: null,
@@ -19,6 +47,13 @@ const $ = (id) => document.getElementById(id);
    Location tracking
    ========================================================================== */
 const Tracker = {
+  /**
+   * In the app this stays false: the page keeps a foreground fix only so the
+   * accuracy reading and proof-of-delivery stamps are current, while the
+   * background service owns the queue and the uploads.
+   */
+  uploads: !isNative,
+  native: isNative,
   watchId: null,
   queue: [],
   lastEnqueueAt: 0,
@@ -39,6 +74,20 @@ const Tracker = {
   },
 
   async start() {
+    if (this.native) {
+      const res = await Native.start({
+        serverUrl: Api.base(),
+        token: Api.token(),
+        staffName: state.staff ? state.staff.name : ''
+      });
+      if (!res) {
+        setGps('bad', 'Tracking could not start — check the setup steps above');
+        $('gps-bar').hidden = false;
+        return;
+      }
+      Native.report();
+    }
+
     if (!('geolocation' in navigator)) {
       setGps('bad', 'This phone cannot share its location');
       return;
@@ -53,17 +102,22 @@ const Tracker = {
       { enableHighAccuracy: true, maximumAge: 5000, timeout: 30000 }
     );
 
-    this.flushTimer = setInterval(() => this.flush(), 20000);
-    await this.keepScreenAwake();
+    if (this.uploads) {
+      this.flushTimer = setInterval(() => this.flush(), 20000);
+      await this.keepScreenAwake();
+    } else {
+      this.flushTimer = setInterval(() => this.paint(), 15000);
+    }
   },
 
   stop() {
+    if (this.native) Native.stop();
     if (this.watchId !== null) navigator.geolocation.clearWatch(this.watchId);
     this.watchId = null;
     clearInterval(this.flushTimer);
     this.flushTimer = null;
     this.releaseScreen();
-    this.flush();
+    if (this.uploads) this.flush();
     $('gps-bar').hidden = true;
   },
 
@@ -84,6 +138,7 @@ const Tracker = {
   onFix(pos) {
     const c = pos.coords;
     this.lastFix = pos;
+    if (!this.uploads) { this.paint(); return; }
 
     const speedKmh = Number.isFinite(c.speed) && c.speed !== null ? Math.max(0, c.speed * 3.6) : null;
     const moving = speedKmh !== null && speedKmh >= (state.settings.moving_speed_kmh || 6);
@@ -146,6 +201,23 @@ const Tracker = {
   paint() {
     const fix = this.lastFix;
     const badge = $('queue-badge');
+
+    if (this.native) {
+      Native.status().then((status) => {
+        if (!status) return;
+        badge.hidden = !status.queued;
+        badge.textContent = `${status.queued} waiting to send`;
+        if (status.lastError) return setGps('bad', status.lastError);
+        if (!state.shift) return;
+        if (!status.serviceRunning) return setGps('warn', 'Tracking is starting…');
+        const acc = fix ? Math.round(fix.coords.accuracy || 0) : null;
+        setGps('', acc === null
+          ? 'Location sharing on — works with the screen off'
+          : `Location sharing on · ±${acc} m · works with the screen off`);
+      });
+      return;
+    }
+
     badge.hidden = this.queue.length === 0;
     badge.textContent = `${this.queue.length} waiting to send`;
 
@@ -186,6 +258,108 @@ const currentPosition = () => (Tracker.lastFix
   : {});
 
 /* ==========================================================================
+   Background-tracking setup
+
+   Getting a phone to report its location from a pocket takes more than one
+   permission, and every missing piece fails silently. This turns that into a
+   short checklist the driver can work through, and it is repeated to the
+   manager so nobody discovers the problem at the end of the day.
+   ========================================================================== */
+const SETUP_STEPS = [
+  {
+    key: 'locationPermission',
+    title: 'Allow location',
+    fix: 'The app needs to see where you are.',
+    action: 'requestLocationPermission',
+    button: 'Allow'
+  },
+  {
+    key: 'backgroundPermission',
+    title: 'Allow location all the time',
+    fix: 'Choose "Allow all the time" so tracking keeps working when the screen is off.',
+    action: 'requestBackgroundPermission',
+    button: 'Allow'
+  },
+  {
+    key: 'locationServicesOn',
+    title: 'Turn on Location',
+    fix: 'Location is switched off on this phone. Turn it on in quick settings.',
+    action: 'openSettings',
+    button: 'Open'
+  },
+  {
+    key: 'batteryUnrestricted',
+    title: 'Stop battery saver from sleeping the app',
+    fix: 'Tap Fix, then choose Allow. Without it the phone may stop sharing your location.',
+    action: 'requestBatteryExemption',
+    button: 'Fix'
+  },
+  {
+    key: 'notificationsPermission',
+    title: 'Allow notifications',
+    fix: 'So you can see when tracking is on.',
+    action: 'requestNotificationPermission',
+    button: 'Allow'
+  }
+];
+
+let deviceStatus = null;
+
+async function refreshSetup() {
+  if (!isNative) return null;
+  deviceStatus = await Native.status();
+  renderSetup();
+  return deviceStatus;
+}
+
+function renderSetup() {
+  const card = $('setup-card');
+  if (!isNative || !deviceStatus) { card.hidden = true; return; }
+
+  const steps = SETUP_STEPS.filter((step) => !deviceStatus[step.key]);
+  if (deviceStatus.needsAutostartSetup && !deviceStatus.batteryUnrestricted) {
+    steps.push({
+      key: 'autostart',
+      title: `Turn on autostart for ${deviceStatus.manufacturer || 'this phone'}`,
+      fix: 'This phone has its own app-killing setting. Switch HCA Delivery on in the list.',
+      action: 'openAutostartSettings',
+      button: 'Open'
+    });
+  }
+
+  if (!steps.length) { card.hidden = true; return; }
+
+  const blocking = steps.some((step) => step.key === 'locationPermission'
+    || step.key === 'backgroundPermission' || step.key === 'locationServicesOn');
+
+  card.hidden = false;
+  $('setup-title').textContent = blocking
+    ? 'Finish setting up tracking'
+    : 'One more thing worth doing';
+  $('setup-sub').textContent = blocking
+    ? 'Until this is done, your location stops being shared whenever the screen is off.'
+    : 'This makes sure your phone keeps sharing location all day.';
+
+  $('setup-list').innerHTML = steps.map((step) => `
+    <div class="setup-item">
+      <div class="grow">
+        <div class="t">${esc(step.title)}</div>
+        <div class="f">${esc(step.fix)}</div>
+      </div>
+      <button class="btn btn-primary" data-setup="${esc(step.action)}">${esc(step.button)}</button>
+    </div>`).join('');
+
+  $('setup-list').querySelectorAll('[data-setup]').forEach((el) => {
+    el.addEventListener('click', async () => {
+      el.disabled = true;
+      await Native.call(el.dataset.setup);
+      // Settings screens hand control back later, so re-check on return too.
+      setTimeout(async () => { await refreshSetup(); Native.report(); el.disabled = false; }, 600);
+    });
+  });
+}
+
+/* ==========================================================================
    Session
    ========================================================================== */
 async function signIn(event) {
@@ -195,12 +369,18 @@ async function signIn(event) {
   button.disabled = true;
   error.hidden = true;
   try {
+    if (isNative) {
+      const typed = ($('server').value || '').trim();
+      if (typed) Api.setBase(typed);
+      if (!Api.base()) throw new Error('Enter the server address your manager gave you');
+    }
     const res = await Api.post('/api/auth/staff/login', {
       code: $('code').value.trim(),
       pin: $('pin').value.trim()
     });
     Api.setToken(res.token);
     await boot();
+    if (isNative) { await refreshSetup(); Native.report(); }
   } catch (err) {
     error.textContent = err.message;
     error.hidden = false;
@@ -231,6 +411,25 @@ async function toggleShift() {
       Tracker.stop();
       toast('Shift ended. Have a good evening.', 'ok');
     } else {
+      if (isNative) {
+        const status = await refreshSetup();
+        if (status && !status.locationPermission) {
+          await Native.call('requestLocationPermission');
+          await refreshSetup();
+        }
+        if (deviceStatus && !deviceStatus.locationPermission) {
+          toast('Allow location before starting your shift', 'err');
+          return;
+        }
+        if (deviceStatus && !deviceStatus.backgroundPermission) {
+          const proceed = confirm(
+            'Location is only allowed while the app is open.\n\n' +
+            'Your location will stop being shared when the screen goes off. ' +
+            'Fix this now?'
+          );
+          if (proceed) { await Native.call('requestBackgroundPermission'); await refreshSetup(); return; }
+        }
+      }
       await Api.post('/api/staff/shift/start', currentPosition());
       await Tracker.start();
       toast('Shift started — location sharing on', 'ok');
@@ -509,6 +708,10 @@ async function refresh() {
 }
 
 async function boot() {
+  if (isNative) {
+    $('server-field').hidden = !!Api.base();
+    if (Api.base()) $('server').value = Api.base();
+  }
   if (!Api.token()) { $('login').hidden = false; return; }
   try {
     await refresh();
@@ -516,6 +719,7 @@ async function boot() {
     $('main').hidden = false;
     Tracker.load();
     Tracker.paint();
+    if (isNative) { await refreshSetup(); Native.report(); }
   } catch (err) {
     if (err.status === 401) { Api.setToken(null); $('login').hidden = false; }
     else toast(err.message, 'err');
@@ -532,13 +736,18 @@ window.addEventListener('online', () => Tracker.flush());
 window.addEventListener('offline', () => Tracker.paint());
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible') return;
-  if (state.shift) { Tracker.keepScreenAwake(); Tracker.flush(); }
+  if (state.shift && Tracker.uploads) { Tracker.keepScreenAwake(); Tracker.flush(); }
+  // Coming back from a settings screen is the moment to re-check the setup.
+  if (isNative) refreshSetup().then(() => Native.report());
   refresh().catch(() => {});
 });
 
 setInterval(() => { if (state.staff) refresh().catch(() => {}); }, 45000);
 
-if ('serviceWorker' in navigator) {
+// Keep the manager's view of this phone's setup current through the day.
+if (isNative) setInterval(() => { if (state.staff) { refreshSetup(); Native.report(); } }, 300000);
+
+if ('serviceWorker' in navigator && !isNative) {
   navigator.serviceWorker.register('/staff/sw.js').catch(() => {});
 }
 

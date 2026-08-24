@@ -32,6 +32,11 @@
         <input id="pin" name="pin" type="password" inputmode="numeric"
                pattern="[0-9]*" placeholder="••••" required>
       </div>
+      <div class="field" id="server-field" hidden>
+        <label for="server">Server address</label>
+        <input id="server" type="url" inputmode="url" autocapitalize="off"
+               placeholder="https://gps.yourcompany.com">
+      </div>
       <button class="btn btn-primary btn-lg btn-block" type="submit">Sign in</button>
       <p id="login-error" class="login-error" hidden></p>
     </form>
@@ -58,6 +63,21 @@
   </div>
 
   <main class="content">
+    <!-- background-tracking setup, app only -->
+    <div id="setup-card" class="card setup-card" hidden>
+      <div class="row" style="gap:8px;align-items:flex-start">
+        <span class="setup-icon">⚠️</span>
+        <div class="grow">
+          <strong id="setup-title">Finish setting up tracking</strong>
+          <p class="muted setup-sub" id="setup-sub">
+            Until this is done, your location stops being shared whenever the
+            screen is off.
+          </p>
+        </div>
+      </div>
+      <div id="setup-list" class="stack" style="margin-top:12px"></div>
+    </div>
+
     <!-- shift control -->
     <div class="card shift-card">
       <div class="spread">

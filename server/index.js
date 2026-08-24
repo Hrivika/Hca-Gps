@@ -46,9 +46,39 @@ router.get('/uploads/:file', async (req, res) => {
   fs.createReadStream(file).pipe(res);
 });
 
+/**
+ * The Android app loads its pages from inside the APK, so its requests are
+ * cross-origin. Only the app's own WebView origins are allowed, and never with
+ * cookies: staff calls carry a bearer token, and the manager dashboard is
+ * served from this same origin, so nothing here needs credentialed CORS.
+ */
+const APP_ORIGINS = new Set([
+  'https://localhost',        // Capacitor on Android
+  'capacitor://localhost',    // Capacitor on iOS
+  'ionic://localhost',
+  ...String(process.env.ALLOWED_ORIGINS || '').split(',').map((o) => o.trim()).filter(Boolean)
+]);
+
+function applyCors(req, res) {
+  const origin = req.headers.origin;
+  if (!origin || !APP_ORIGINS.has(origin)) return;
+  res.setHeader('Access-Control-Allow-Origin', origin);
+  res.setHeader('Vary', 'Origin');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-HCA-Client');
+  res.setHeader('Access-Control-Max-Age', '86400');
+}
+
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
   req.query = Object.fromEntries(url.searchParams);
+  applyCors(req, res);
+
+  if (req.method === 'OPTIONS') {
+    res.writeHead(res.getHeader('Access-Control-Allow-Origin') ? 204 : 403);
+    res.end();
+    return;
+  }
 
   try {
     const match = router.match(req.method, url.pathname);

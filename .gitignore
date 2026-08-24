@@ -7,3 +7,13 @@ data/uploads/
 .env
 .DS_Store
 *.log
+
+# Android build output and signing material
+mobile/www/
+mobile/android/app/build/
+mobile/android/build/
+mobile/android/.gradle/
+mobile/android/local.properties
+mobile/android/keystore.properties
+*.jks
+*.keystore
