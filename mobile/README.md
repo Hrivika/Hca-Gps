@@ -55,12 +55,19 @@ Then:
 cd mobile
 npm install
 
-# Check the project is wired correctly before spending time on a build
-npm run verify
+# Two quick checks before spending time on a build:
+npm run verify      # permissions, service, receivers and plugins are wired up
+npm run typecheck   # the Java actually compiles (no Android SDK needed)
 
 # Bake in your server address and build
 HCA_SERVER_URL=https://gps.yourcompany.com npm run apk:debug
 ```
+
+`npm run typecheck` compiles the native code against the real Android
+framework in about five seconds, on any machine with a JDK — see
+[typecheck/README.md](typecheck/README.md). It catches wrong signatures and
+type errors long before Gradle would. Resources, the manifest merge and Gradle
+configuration are only proven by a real build.
 
 The APK lands at:
 
@@ -285,6 +292,8 @@ need iPhones covered and it can follow.
 ```
 scripts/prepare-www.js     copies the staff app in and bakes the server address
 scripts/verify.js          pre-build checks (npm run verify)
+scripts/typecheck.js       compiles the Java without the Android SDK
+scripts/release.js         builds and publishes a new build (npm run publish)
 android/app/src/main/
   AndroidManifest.xml      permissions, service and receivers
   java/com/hrivika/hcagps/

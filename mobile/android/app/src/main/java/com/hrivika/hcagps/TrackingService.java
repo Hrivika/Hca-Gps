@@ -332,7 +332,11 @@ public class TrackingService extends Service implements LocationListener {
                 uploader.flush();
             }
         });
-        stopForeground(true);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            stopForeground(Service.STOP_FOREGROUND_REMOVE);
+        } else {
+            stopForeground(true);
+        }
         stopSelf();
     }
 

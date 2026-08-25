@@ -18,3 +18,6 @@ mobile/android/local.properties
 mobile/android/keystore.properties
 *.jks
 *.keystore
+
+# Cached Android framework classes for the native typecheck
+mobile/typecheck/.cache/
