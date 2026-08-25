@@ -16,6 +16,12 @@ Capacitor ones were taken from the real source in
 `node_modules/@capacitor/android`, and the script re-checks them against that
 source on every run, so they cannot quietly drift out of date.
 
+`test/NativeLogicTest.java` goes one step further, driven by
+`npm run test:native`. It **runs** `BundleDecision` and `Archive` — the logic
+that decides which version launches and unpacks the bundle — against an archive
+the server actually produced. Those two classes are kept free of Android types
+precisely so this is possible.
+
 This is a pre-flight, not a replacement for the real thing. Resource
 references, the manifest merge and Gradle configuration are only proven by:
 

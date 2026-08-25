@@ -55,9 +55,10 @@ Then:
 cd mobile
 npm install
 
-# Two quick checks before spending time on a build:
-npm run verify      # permissions, service, receivers and plugins are wired up
-npm run typecheck   # the Java actually compiles (no Android SDK needed)
+# Three checks before spending time on a build, none of which need the SDK:
+npm run verify        # permissions, service, receivers and plugins are wired up
+npm run typecheck     # the Java compiles against the real Android framework
+npm run test:native   # the rollback and unpacking logic actually runs
 
 # Bake in your server address and build
 HCA_SERVER_URL=https://gps.yourcompany.com npm run apk:debug
@@ -66,8 +67,17 @@ HCA_SERVER_URL=https://gps.yourcompany.com npm run apk:debug
 `npm run typecheck` compiles the native code against the real Android
 framework in about five seconds, on any machine with a JDK — see
 [typecheck/README.md](typecheck/README.md). It catches wrong signatures and
-type errors long before Gradle would. Resources, the manifest merge and Gradle
-configuration are only proven by a real build.
+type errors long before Gradle would.
+
+`npm run test:native` goes further and **runs** the two pieces that decide
+whether a fleet survives a bad release: the logic that picks which version to
+launch (including every rollback path), and the unpacking of a bundle the
+server has actually produced, read by `java.util.zip` — the same reader that
+runs on the phone. Both classes are deliberately free of Android types so this
+is the real code being executed, not a stand-in for it.
+
+Resources, the manifest merge and Gradle configuration are only proven by a
+real build.
 
 The APK lands at:
 
@@ -293,6 +303,7 @@ need iPhones covered and it can follow.
 scripts/prepare-www.js     copies the staff app in and bakes the server address
 scripts/verify.js          pre-build checks (npm run verify)
 scripts/typecheck.js       compiles the Java without the Android SDK
+scripts/test-native.js     runs the rollback and unpacking logic on a JVM
 scripts/release.js         builds and publishes a new build (npm run publish)
 android/app/src/main/
   AndroidManifest.xml      permissions, service and receivers
@@ -301,6 +312,10 @@ android/app/src/main/
     HcaTrackerPlugin.java  the JS bridge: start, stop, permissions, diagnostics
     TrackingService.java   the foreground service that does the tracking
     PointQueue.java        SQLite queue that survives process death
+    Updater.java           downloads, verifies and applies web updates
+    BundleDecision.java    which version to launch, and when to roll back
+    Archive.java           unpacking, refusing anything that escapes the folder
+    ApkInstaller.java      fetching and handing a build to the installer
     Uploader.java          batching, retries and backoff
     Prefs.java             session and tracking state
     BootReceiver.java      resumes a shift after a restart

@@ -14,8 +14,6 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
-import java.util.zip.ZipEntry;
-import java.util.zip.ZipInputStream;
 
 /**
  * Over-the-air updates for the app's screens and logic.
@@ -57,46 +55,45 @@ final class Updater {
      * Called before the web layer loads.
      */
     String activateAtLaunch() {
-        String pending = prefs.pendingBundle();
-        String active = prefs.activeBundle();
+        BundleDecision decision = BundleDecision.decide(
+                prefs.activeBundle(),
+                prefs.pendingBundle(),
+                prefs.bundleConfirmed(),
+                prefs.rejectedBundles(),
+                new BundleDecision.Available() {
+                    @Override
+                    public boolean check(String version) {
+                        return new File(bundleDir(version), "index.html").exists();
+                    }
+                });
 
-        // A bundle that was activated last time and never confirmed did not
-        // start properly. Drop it and go back to what worked.
-        if (!active.isEmpty() && !prefs.bundleConfirmed()) {
-            Log.w(TAG, "bundle " + active + " never confirmed a healthy start — rolling back");
-            prefs.rejectBundle(active);
-            deleteBundle(active);
-            prefs.setActiveBundle("");
-            prefs.setBundleConfirmed(true);
-            active = "";
+        if (decision.rejected != null) {
+            Log.w(TAG, "bundle " + decision.rejected + " never confirmed a healthy start — rolling back");
+            prefs.rejectBundle(decision.rejected);
+            deleteBundle(decision.rejected);
         }
-
-        if (!pending.isEmpty() && !prefs.rejectedBundles().contains(pending)) {
-            File dir = bundleDir(pending);
-            if (new File(dir, "index.html").exists()) {
-                Log.i(TAG, "switching to bundle " + pending);
-                String previous = active;
-                prefs.setActiveBundle(pending);
-                prefs.setPendingBundle("");
-                prefs.setBundleConfirmed(false);   // proved only once the app starts
-                if (!previous.isEmpty() && !previous.equals(pending)) {
-                    // Keep the previous bundle until the new one is confirmed.
-                    prefs.setPendingBundle("");
-                }
-                return dir.getAbsolutePath();
-            }
+        if (decision.clearPending) {
             prefs.setPendingBundle("");
         }
 
-        if (active.isEmpty()) {
-            return null;
+        switch (decision.action) {
+            case ACTIVATE_PENDING:
+                Log.i(TAG, "switching to bundle " + decision.version);
+                prefs.setActiveBundle(decision.version);
+                prefs.setPendingBundle("");
+                prefs.setBundleConfirmed(false);   // proved only once the app starts
+                return bundleDir(decision.version).getAbsolutePath();
+
+            case USE_ACTIVE:
+                prefs.setActiveBundle(decision.version);
+                prefs.setBundleConfirmed(true);
+                return bundleDir(decision.version).getAbsolutePath();
+
+            default:
+                prefs.setActiveBundle("");
+                prefs.setBundleConfirmed(true);
+                return null;
         }
-        File dir = bundleDir(active);
-        if (!new File(dir, "index.html").exists()) {
-            prefs.setActiveBundle("");
-            return null;
-        }
-        return dir.getAbsolutePath();
     }
 
     /** The app started and its code ran: this version is good. */
@@ -228,17 +225,16 @@ final class Updater {
             }
 
             File target = bundleDir(version);
-            deleteRecursively(target);
-            if (!target.mkdirs()) {
-                return false;
-            }
-            if (!unzip(temp, target)) {
-                deleteRecursively(target);
+            Archive.deleteRecursively(target);
+            String problem = Archive.unzip(temp, target);
+            if (problem != null) {
+                Log.w(TAG, "could not unpack " + version + ": " + problem);
+                Archive.deleteRecursively(target);
                 return false;
             }
             if (!new File(target, "index.html").exists()) {
                 Log.w(TAG, "bundle " + version + " has no index.html — discarding");
-                deleteRecursively(target);
+                Archive.deleteRecursively(target);
                 return false;
             }
 
@@ -298,48 +294,6 @@ final class Updater {
         }
     }
 
-    /** Unpacks the archive, refusing any entry that tries to escape the folder. */
-    private boolean unzip(File archive, File target) {
-        ZipInputStream zip = null;
-        try {
-            zip = new ZipInputStream(new java.io.BufferedInputStream(new java.io.FileInputStream(archive)));
-            String root = target.getCanonicalPath() + File.separator;
-            ZipEntry entry;
-            while ((entry = zip.getNextEntry()) != null) {
-                File out = new File(target, entry.getName());
-                if (!out.getCanonicalPath().startsWith(root)) {
-                    Log.w(TAG, "refusing entry outside the bundle: " + entry.getName());
-                    return false;
-                }
-                if (entry.isDirectory()) {
-                    out.mkdirs();
-                    continue;
-                }
-                File parent = out.getParentFile();
-                if (parent != null) {
-                    parent.mkdirs();
-                }
-                OutputStream stream = new FileOutputStream(out);
-                try {
-                    byte[] buffer = new byte[16384];
-                    int read;
-                    while ((read = zip.read(buffer)) != -1) {
-                        stream.write(buffer, 0, read);
-                    }
-                } finally {
-                    closeQuietly(stream);
-                }
-                zip.closeEntry();
-            }
-            return true;
-        } catch (Exception e) {
-            Log.w(TAG, "could not unpack: " + e.getMessage());
-            return false;
-        } finally {
-            closeQuietly(zip);
-        }
-    }
-
     /* ------------------------------------------------------------------ *
      * Housekeeping
      * ------------------------------------------------------------------ */
@@ -349,7 +303,7 @@ final class Updater {
 
     private void deleteBundle(String version) {
         if (version != null && !version.isEmpty()) {
-            deleteRecursively(bundleDir(version));
+            Archive.deleteRecursively(bundleDir(version));
         }
     }
 
@@ -365,24 +319,9 @@ final class Updater {
         for (File child : children) {
             String name = child.getName();
             if (!name.equals(active) && !name.equals(pending)) {
-                deleteRecursively(child);
+                Archive.deleteRecursively(child);
             }
         }
-    }
-
-    private static void deleteRecursively(File file) {
-        if (file == null || !file.exists()) {
-            return;
-        }
-        if (file.isDirectory()) {
-            File[] children = file.listFiles();
-            if (children != null) {
-                for (File child : children) {
-                    deleteRecursively(child);
-                }
-            }
-        }
-        file.delete();
     }
 
     private static void closeQuietly(java.io.Closeable closeable) {

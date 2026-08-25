@@ -72,7 +72,8 @@ To build the Android app, see [mobile/README.md](mobile/README.md). Its native
 code has its own fast check that needs no Android SDK:
 
 ```bash
-cd mobile && npm install && npm run verify && npm run typecheck
+cd mobile && npm install
+npm run verify && npm run typecheck && npm run test:native
 ```
 
 ---
