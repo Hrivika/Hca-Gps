@@ -127,7 +127,8 @@
 
   <!-- ------------------------------- setup ----------------------------- -->
   <section class="view" id="view-setup">
-    <div class="page setup-grid">
+    <div class="page">
+      <div class="setup-grid">
       <div>
         <div class="page-head"><h2>Staff</h2><button id="new-staff" class="btn btn-primary">Add staff</button></div>
         <div id="staff-admin"></div>
@@ -138,6 +139,14 @@
         <div class="page-head" style="margin-top:28px"><h2>Tracking rules</h2></div>
         <div id="settings-form" class="card"></div>
       </div>
+      </div>
+
+      <div class="page-head" style="margin-top:32px">
+        <h2>App updates</h2>
+        <button id="upload-apk" class="btn">Upload a build</button>
+      </div>
+      <div id="releases"></div>
+      <input id="apk-file" type="file" accept=".apk,application/vnd.android.package-archive" hidden>
     </div>
   </section>
 

@@ -145,6 +145,19 @@ module.exports = (router) => {
     const applied = {};
     for (const [k, v] of Object.entries(b)) {
       if (!allowed.includes(k)) continue;
+
+      if (k === 'timezone') {
+        // Only a zone the system actually knows, or every date would shift.
+        try {
+          new Intl.DateTimeFormat('en-US', { timeZone: String(v) });
+        } catch {
+          return json(res, 400, { error: `${v} is not a time zone this server knows` });
+        }
+        setSetting(k, String(v));
+        applied[k] = String(v);
+        continue;
+      }
+
       const n = Number(v);
       if (!Number.isFinite(n) || n < 0) continue;
       setSetting(k, n);

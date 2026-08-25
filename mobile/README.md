@@ -116,6 +116,75 @@ again before handing the app to anyone.
 
 ---
 
+## Sending updates without collecting the phones
+
+Once a driver has the APK, you can change the app without ever touching their
+phone again. There are two kinds of update, and they behave differently for a
+good reason.
+
+### Screens and logic — automatic
+
+Nearly every change is in the web layer: the delivery flow, the wording, a new
+field, a fix. Those go out **on their own**:
+
+```bash
+# from the repo root, on your server
+git pull && npm start        # or however you deploy
+```
+
+That is the whole procedure. The bundle is versioned by a hash of its contents,
+so deploying publishes it. Each phone checks on launch and every half hour,
+downloads it in the background, and switches over at the next launch or when a
+shift ends — **never mid-delivery**, because reloading the app while somebody
+is capturing proof of delivery would lose their work.
+
+A driver who wants it sooner sees an **Apply** button when no shift is running.
+
+**If a bad version goes out, the phones fix themselves.** A freshly downloaded
+bundle is on probation: it has 25 seconds to report that it started properly.
+If it does not — a syntax error, a crash on boot — the phone throws it away,
+goes back to the version that worked, and never accepts that version again. You
+do not have to reach a driver who is 40 km away to unbrick their phone.
+
+The dashboard shows which phones are on which version, under
+**Team & setup → App updates**.
+
+### A new native build — offered, not forced
+
+Only needed when the tracking service, a permission or a plugin changes. Android
+will not install an APK without the driver tapping to confirm, so these are
+announced in the app instead:
+
+```bash
+cd mobile
+HCA_SERVER_URL=https://gps.yourcompany.com \
+HCA_ADMIN_EMAIL=manager@hca.local \
+HCA_ADMIN_PASSWORD=... \
+npm run publish -- --bump --notes "Faster location updates"
+```
+
+That raises the version, builds the signed APK, and publishes it to the server.
+Drivers see an **Update** card with your note the next time they open the app.
+Add `--mandatory` to make it a blocking screen instead — use that sparingly.
+
+You can also upload a build by hand from the dashboard, and there you can mark
+one as required, **withdraw** one you regret, or delete it.
+
+Two things to know:
+
+- The **version code must go up by one** each time or phones will not see the
+  build as newer. `--bump` handles it.
+- The phone needs "install unknown apps" allowed for HCA Delivery. It asks the
+  first time, and the app sends the driver to the right screen.
+
+### What travels over the wire
+
+Updates are served from your own server, over HTTPS, only to a signed-in
+driver, and every download is checked against a SHA-256 the server published
+before the transfer. An update never comes from anywhere else.
+
+---
+
 ## What the driver sees
 
 On first launch the app asks for the server address (unless it was baked in)

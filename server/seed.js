@@ -52,6 +52,15 @@ if (reset) {
   console.log('Cleared existing data.');
 }
 
+/* ------------------------------- time zone ------------------------------ */
+// Reports mean "today" in the business's own clock, not UTC.
+const { setSetting, get: getRow } = require('./db');
+const zone = process.env.TZ_NAME || 'Asia/Kolkata';
+if (!getRow("SELECT 1 FROM settings WHERE key = 'timezone' AND value != 'UTC'")) {
+  setSetting('timezone', zone);
+  console.log(`Working day set to ${zone} — change it under Team & setup.`);
+}
+
 /* -------------------------------- manager ------------------------------- */
 let manager = get('SELECT * FROM managers WHERE lower(email) = lower(?)', MANAGER.email);
 if (!manager) {

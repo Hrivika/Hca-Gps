@@ -43,6 +43,39 @@ function readBody(req) {
   });
 }
 
+/**
+ * Streams a request body straight to disk. Used for APK uploads, which are far
+ * larger than anything the JSON path should ever accept.
+ */
+function readToFile(req, destPath, maxBytes = 300 * 1024 * 1024) {
+  const fsp = require('node:fs');
+  return new Promise((resolve, reject) => {
+    const stream = fsp.createWriteStream(destPath);
+    let size = 0;
+    let failed = false;
+
+    const fail = (err) => {
+      if (failed) return;
+      failed = true;
+      stream.destroy();
+      fsp.rmSync(destPath, { force: true });
+      reject(err);
+    };
+
+    req.on('data', (chunk) => {
+      size += chunk.length;
+      if (size > maxBytes) {
+        fail(Object.assign(new Error('That file is too large'), { status: 413 }));
+        req.destroy();
+      }
+    });
+    req.on('error', fail);
+    stream.on('error', fail);
+    stream.on('finish', () => { if (!failed) resolve(size); });
+    req.pipe(stream);
+  });
+}
+
 function parseCookies(req) {
   const out = {};
   for (const part of (req.headers.cookie || '').split(';')) {
@@ -122,4 +155,4 @@ class Router {
   }
 }
 
-module.exports = { json, readBody, parseCookies, setCookie, clearCookie, serveStatic, Router, MIME };
+module.exports = { json, readBody, readToFile, parseCookies, setCookie, clearCookie, serveStatic, Router, MIME };

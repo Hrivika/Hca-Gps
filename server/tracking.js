@@ -372,10 +372,19 @@ function liveState(staffId) {
 
   const device = require('./devices').forStaff(staffId);
 
-  const today = new Date().toISOString().slice(0, 10);
+  // A short tail behind each marker: it shows direction of travel at a glance,
+  // and lets the dashboard draw movement smoothly instead of jumping.
+  const recent = shift
+    ? all(`SELECT lat, lng, recorded_at FROM pings
+           WHERE shift_id = ? AND recorded_at > datetime('now', '-20 minutes')
+           ORDER BY recorded_at DESC LIMIT 12`, shift.id).reverse()
+    : [];
+
+  const [dayFrom, dayTo] = require('./time').dayBounds(require('./time').localDate());
   const done = get(
-    `SELECT COUNT(*) n FROM tasks WHERE staff_id = ? AND status = 'delivered' AND date(completed_at) = ?`,
-    staffId, today).n;
+    `SELECT COUNT(*) n FROM tasks WHERE staff_id = ? AND status = 'delivered'
+     AND completed_at BETWEEN ? AND ?`,
+    staffId, dayFrom, dayTo).n;
   const pending = get(
     `SELECT COUNT(*) n FROM tasks WHERE staff_id = ? AND status IN ('assigned','started','arrived')`, staffId).n;
 
@@ -398,6 +407,7 @@ function liveState(staffId) {
     battery: last ? last.battery : null,
     last_seen: last ? last.recorded_at : null,
     seconds_since_ping: ageSeconds === null ? null : Math.round(ageSeconds),
+    recent_track: recent.map((p) => [p.lat, p.lng]),
     stop_kind: stop ? stop.kind : null,
     stopped_seconds: stop ? Math.round(secondsBetween(stop.started_at, iso())) : 0,
     current_task: task || null,

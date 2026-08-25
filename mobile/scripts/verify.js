@@ -67,7 +67,8 @@ if (baked && baked[1]) {
 
 /* -------------------------------- sources ------------------------------- */
 const required = ['MainActivity.java', 'HcaTrackerPlugin.java', 'TrackingService.java',
-  'PointQueue.java', 'Uploader.java', 'Prefs.java', 'BootReceiver.java', 'Watchdog.java'];
+  'PointQueue.java', 'Uploader.java', 'Prefs.java', 'BootReceiver.java', 'Watchdog.java',
+  'HcaUpdaterPlugin.java', 'Updater.java', 'ApkInstaller.java'];
 for (const file of required) {
   check(fs.existsSync(path.join(javaDir, file)), `${file} is present`);
 }
@@ -76,6 +77,9 @@ const mainActivity = read(path.join(javaDir, 'MainActivity.java'));
 check(mainActivity.includes('registerPlugin(HcaTrackerPlugin.class)'),
   'the tracker plugin is registered with the bridge',
   'Without this the app loads but the JS side cannot start tracking');
+check(mainActivity.includes('registerPlugin(HcaUpdaterPlugin.class)'),
+  'the updater plugin is registered with the bridge',
+  'Without this the app can never receive an update');
 
 /* ------------------------------- manifest ------------------------------- */
 const manifest = read(path.join(main, 'AndroidManifest.xml'));
@@ -87,7 +91,8 @@ const permissions = [
   ['POST_NOTIFICATIONS', 'the tracking notification on Android 13+'],
   ['RECEIVE_BOOT_COMPLETED', 'resuming a shift after a restart'],
   ['WAKE_LOCK', 'collecting fixes with the screen off'],
-  ['REQUEST_IGNORE_BATTERY_OPTIMIZATIONS', 'surviving the battery manager']
+  ['REQUEST_IGNORE_BATTERY_OPTIMIZATIONS', 'surviving the battery manager'],
+  ['REQUEST_INSTALL_PACKAGES', 'installing a new build over the air']
 ];
 for (const [permission, why] of permissions) {
   check(manifest.includes(`android.permission.${permission}`),
@@ -104,6 +109,17 @@ check(manifest.includes('android:stopWithTask="false"'),
   'tracking survives the app being swiped away');
 check(fs.existsSync(path.join(main, 'res', 'xml', 'network_security_config.xml')),
   'the network security configuration is present');
+
+const filePaths = read(path.join(main, 'res', 'xml', 'file_paths.xml'));
+check(filePaths.includes('cache-path'),
+  'the file provider can hand a downloaded build to the installer');
+
+const staffJs = read(path.join(www, 'staff', 'staff.js'));
+if (staffJs) {
+  check(staffJs.includes('markLaunchOk'),
+    'the app confirms a healthy start, so a bad update rolls itself back',
+    'Without this every update would be reverted 25 seconds after it applies');
+}
 
 /* -------------------------------- report -------------------------------- */
 console.log(`\n  ${ok.length} checks passed.`);

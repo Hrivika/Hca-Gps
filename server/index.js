@@ -16,6 +16,7 @@ require('./routes/track.routes')(router);
 require('./routes/admin.routes')(router);
 require('./routes/task.routes')(router);
 require('./routes/report.routes')(router);
+require('./routes/app.routes')(router);
 
 /** Live feed for dashboards. */
 router.get('/api/stream', async (req, res) => {

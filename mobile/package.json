@@ -8,7 +8,8 @@
     "open": "cap open android",
     "apk": "node scripts/prepare-www.js && cap sync android && cd android && ./gradlew assembleRelease",
     "apk:debug": "node scripts/prepare-www.js && cap sync android && cd android && ./gradlew assembleDebug",
-    "verify": "node scripts/verify.js"
+    "verify": "node scripts/verify.js",
+    "publish": "node scripts/release.js"
   },
   "dependencies": {
     "@capacitor/android": "^8.5.0",

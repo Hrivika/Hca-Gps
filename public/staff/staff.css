@@ -121,3 +121,11 @@ body { overscroll-behavior-y: contain; }
 .setup-item .f { font-size: 11.5px; color: var(--muted); margin-top: 3px; line-height: 1.4; }
 .setup-item .btn { padding: 7px 14px; flex: none; }
 .setup-item.ok { opacity: .55; }
+
+/* --------------------------------- updates -------------------------------- */
+.update-card { border-color: #164e63; background: #06232b; margin-bottom: 14px; }
+.must-update {
+  position: fixed; inset: 0; z-index: 200; background: var(--bg);
+  display: flex; align-items: center; justify-content: center; padding: 26px;
+}
+.must-update-inner { width: 100%; max-width: 340px; text-align: center; }

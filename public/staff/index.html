@@ -63,6 +63,18 @@
   </div>
 
   <main class="content">
+    <!-- a new version is waiting, app only -->
+    <div id="update-card" class="card update-card" hidden>
+      <div class="row" style="gap:10px;align-items:flex-start">
+        <span class="setup-icon">⬆️</span>
+        <div class="grow">
+          <strong id="update-title">Update available</strong>
+          <p class="muted setup-sub" id="update-sub"></p>
+        </div>
+        <button id="update-btn" class="btn btn-primary" style="flex:none">Update</button>
+      </div>
+    </div>
+
     <!-- background-tracking setup, app only -->
     <div id="setup-card" class="card setup-card" hidden>
       <div class="row" style="gap:8px;align-items:flex-start">
@@ -105,6 +117,17 @@
     <div id="tasks" class="stack"></div>
   </main>
 </section>
+
+<!-- --------------------------- forced update ---------------------------- -->
+<div id="must-update" class="must-update" hidden>
+  <div class="must-update-inner">
+    <div class="logo">HCA<span>GPS</span></div>
+    <h2 style="margin:18px 0 8px">An update is required</h2>
+    <p class="muted" id="must-update-notes" style="margin:0 0 22px;line-height:1.5"></p>
+    <button id="must-update-btn" class="btn btn-primary btn-lg btn-block">Install the update</button>
+    <p class="faint" id="must-update-status" style="font-size:12.5px;margin-top:14px"></p>
+  </div>
+</div>
 
 <!-- ------------------------------ task sheet ---------------------------- -->
 <div id="sheet" class="sheet-backdrop" hidden>

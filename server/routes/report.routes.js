@@ -2,8 +2,9 @@
 const { requireManager, requireStaff } = require('../auth');
 const { json } = require('../http');
 const reports = require('../reports');
+const { localDate } = require('../time');
 
-const today = () => new Date().toISOString().slice(0, 10);
+const today = () => localDate();
 
 module.exports = (router) => {
   /** Every driver's day, worst unexplained-idle first. */

@@ -45,12 +45,17 @@ public class TrackingService extends Service implements LocationListener {
     private static final String CHANNEL_ID = "hca_tracking";
     private static final int NOTIFICATION_ID = 4711;
 
-    /** How often a fix is kept while the vehicle is moving, and while it is not. */
-    private static final long MOVING_INTERVAL_MS = 15000L;
+    /**
+     * How often a fix is kept while the vehicle is moving, and while it is not.
+     * Ten seconds is what makes the dashboard feel live rather than lagging;
+     * dropping to once a minute when parked is what keeps the battery sane.
+     */
+    private static final long MOVING_INTERVAL_MS = 10000L;
     private static final long STILL_INTERVAL_MS = 60000L;
-    private static final float MOVING_DISPLACEMENT_M = 20f;
+    private static final float MOVING_DISPLACEMENT_M = 15f;
     private static final double MOVING_SPEED_KMH = 6d;
 
+    /** A safety net only: each fix already triggers its own upload. */
     private static final long UPLOAD_TICK_MS = 20000L;
 
     private static volatile boolean running = false;
@@ -177,7 +182,7 @@ public class TrackingService extends Service implements LocationListener {
                 || (lastKept != null && lastKept.distanceTo(location) > 60f);
 
         long minGap = movingNow ? MOVING_INTERVAL_MS : STILL_INTERVAL_MS;
-        boolean movedFar = lastKept == null || lastKept.distanceTo(location) > 25f;
+        boolean movedFar = lastKept == null || lastKept.distanceTo(location) > 20f;
         if (lastKeptAt != 0L && now - lastKeptAt < minGap && !movedFar) {
             return;
         }

@@ -88,10 +88,11 @@ module.exports = (router) => {
               due_by, started_at, arrived_at, completed_at
        FROM tasks
        WHERE staff_id = ?
-         AND (status IN ('assigned','started','arrived') OR date(completed_at) = date('now'))
+         AND (status IN ('assigned','started','arrived')
+              OR completed_at BETWEEN ? AND ?)
        ORDER BY CASE status WHEN 'started' THEN 0 WHEN 'arrived' THEN 0 WHEN 'assigned' THEN 1 ELSE 2 END,
                 sequence, id`,
-      user.id
+      user.id, ...require('../time').dayBounds(require('../time').localDate())
     );
     json(res, 200, {
       staff: user.staff,

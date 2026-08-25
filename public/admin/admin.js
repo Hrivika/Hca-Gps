@@ -14,10 +14,34 @@ const app = {
   alerts: [],
   map: null,
   markers: new Map(),
+  trails: new Map(),
+  animations: new Map(),
   fences: [],
   followSelected: true,
+  follow: null,
   stream: null
 };
+
+/* Straight-line distance in metres, for the on-screen estimates. */
+function metresBetween(lat1, lng1, lat2, lng2) {
+  const R = 6371000, r = (d) => (d * Math.PI) / 180;
+  const dLat = r(lat2 - lat1), dLng = r(lng2 - lng1);
+  const a = Math.sin(dLat / 2) ** 2 + Math.cos(r(lat1)) * Math.cos(r(lat2)) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.asin(Math.min(1, Math.sqrt(a)));
+}
+
+/**
+ * Roughly how long until this driver reaches their current delivery.
+ * Straight-line distance with a road allowance — honest about being an
+ * estimate, and far more use than nothing while the van is moving.
+ */
+function etaToTask(state) {
+  const task = state.current_task;
+  if (!task || task.lat === null || state.lat === null) return null;
+  const metres = metresBetween(state.lat, state.lng, task.lat, task.lng) * 1.3;
+  const speed = Math.max(15, Math.min(60, state.speed_kmh || 0));
+  return { km: metres / 1000, minutes: Math.round((metres / 1000 / speed) * 60) };
+}
 
 /* ==========================================================================
    Session
@@ -146,6 +170,37 @@ async function loadFences() {
 const initials = (name) => name.split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase();
 
 /**
+ * Slides a marker to its new position instead of teleporting it. Fixes arrive
+ * every ten seconds or so; without this the map twitches, and a manager cannot
+ * tell at a glance which way anybody is heading.
+ */
+function glideTo(marker, id, target) {
+  const existing = app.animations.get(id);
+  if (existing) cancelAnimationFrame(existing);
+
+  const from = marker.getLatLng();
+  const dLat = target.lat - from.lat;
+  const dLng = target.lng - from.lng;
+  // A jump this large is a correction, not movement — just place it.
+  if (Math.abs(dLat) > 0.05 || Math.abs(dLng) > 0.05 || (dLat === 0 && dLng === 0)) {
+    marker.setLatLng(target);
+    return;
+  }
+
+  const start = performance.now();
+  const duration = 1800;
+  const step = (now) => {
+    const t = Math.min(1, (now - start) / duration);
+    // Ease out, so it settles rather than stopping dead.
+    const eased = 1 - Math.pow(1 - t, 3);
+    marker.setLatLng([from.lat + dLat * eased, from.lng + dLng * eased]);
+    if (t < 1) app.animations.set(id, requestAnimationFrame(step));
+    else app.animations.delete(id);
+  };
+  app.animations.set(id, requestAnimationFrame(step));
+}
+
+/**
  * Several vans parked at the same warehouse land on the same pixel, and a
  * manager would see one dot where there are four. Fan any overlapping markers
  * out into a small ring. The spacing is measured in screen pixels rather than
@@ -197,12 +252,27 @@ function renderMarkers() {
 
     let marker = app.markers.get(s.staff_id);
     if (marker) {
-      marker.setLatLng([at.lat, at.lng]);
+      glideTo(marker, s.staff_id, L.latLng(at.lat, at.lng));
       marker.setIcon(icon);
     } else {
-      marker = L.marker([at.lat, at.lng], { icon }).addTo(app.map);
+      marker = L.marker([at.lat, at.lng], { icon, zIndexOffset: 500 }).addTo(app.map);
       marker.on('click', () => selectStaff(s.staff_id));
       app.markers.set(s.staff_id, marker);
+    }
+
+    // The last few minutes of movement, so direction is obvious at a glance.
+    const track = s.recent_track || [];
+    let trail = app.trails.get(s.staff_id);
+    if (track.length > 1) {
+      if (trail) trail.setLatLngs(track);
+      else {
+        trail = L.polyline(track, { color: '#2dd4bf', weight: 3, opacity: .55, smoothFactor: 1.5 })
+          .addTo(app.map);
+        app.trails.set(s.staff_id, trail);
+      }
+    } else if (trail) {
+      trail.remove();
+      app.trails.delete(s.staff_id);
     }
     marker.bindPopup(`
       <strong>${esc(s.name)}</strong><br>
@@ -214,17 +284,28 @@ function renderMarkers() {
   }
 
   for (const [id, marker] of app.markers) {
-    if (!seen.has(id)) { marker.remove(); app.markers.delete(id); }
+    if (!seen.has(id)) {
+      marker.remove();
+      app.markers.delete(id);
+      const trail = app.trails.get(id);
+      if (trail) { trail.remove(); app.trails.delete(id); }
+    }
   }
 
-  if (app.selected && app.followSelected) {
-    const marker = app.markers.get(app.selected);
-    if (marker) app.map.panTo(marker.getLatLng(), { animate: true });
+  const following = app.follow || (app.followSelected ? app.selected : null);
+  if (following) {
+    const marker = app.markers.get(following);
+    if (marker) app.map.panTo(marker.getLatLng(), { animate: true, duration: 1.2 });
   } else if (!app.framed && app.markers.size) {
-    // First load: frame everyone who is out, rather than a guessed centre.
+    // First load: frame everyone who is out, including where they have just
+    // been — three vans back at the depot would otherwise fill the screen with
+    // one spot and push the interesting part off the edges.
     app.framed = true;
-    const bounds = L.latLngBounds([...app.markers.values()].map((m) => m.getLatLng()));
-    app.map.fitBounds(bounds, { padding: [70, 70], maxZoom: 16 });
+    const points = [...app.markers.values()].map((m) => m.getLatLng());
+    for (const s of visible) {
+      for (const point of (s.recent_track || [])) points.push(L.latLng(point[0], point[1]));
+    }
+    app.map.fitBounds(L.latLngBounds(points), { padding: [70, 70], maxZoom: 16 });
   }
 }
 
@@ -248,6 +329,13 @@ function renderBoard() {
           <span class="faint" style="font-size:11.5px">${s.on_shift ? fmtAgo(s.seconds_since_ping) : ''}</span>
         </div>
         <div class="sub c-${s.status}">${STATUS_LABEL[s.status] || s.status}${stopped}</div>
+        ${(() => {
+          const eta = s.status === 'moving' ? etaToTask(s) : null;
+          return eta
+            ? `<div class="faint" style="font-size:11.5px;margin-top:3px">
+                 → ${esc(s.current_task.customer)} · ${eta.km.toFixed(1)} km · ~${eta.minutes} min</div>`
+            : '';
+        })()}
         ${s.on_shift ? `
           <div class="stats">
             <span>${s.distance_km} km</span>
@@ -302,6 +390,8 @@ async function renderDetail() {
       ${s.phone ? `<a class="btn" href="tel:${esc(s.phone)}">Call ${esc(s.phone)}</a>` : ''}
       ${s.lat !== null ? `<a class="btn" target="_blank" rel="noopener"
         href="https://www.google.com/maps?q=${s.lat},${s.lng}">Open this spot in Maps</a>` : ''}
+      ${s.on_shift ? `<button class="btn ${app.follow === s.staff_id ? 'btn-primary' : ''}" id="follow-btn">
+        ${app.follow === s.staff_id ? '✓ Following on the map' : 'Follow on the map'}</button>` : ''}
     </div>
 
     <div class="detail-list" style="margin-top:16px">
@@ -321,6 +411,13 @@ async function renderDetail() {
         <strong>${esc(s.current_task.customer)}</strong>
         <div class="muted" style="font-size:12.5px;margin-top:3px">${esc(s.current_task.address || '')}</div>
         <span class="pill" style="margin-top:8px">${esc(s.current_task.status)}</span>
+        ${(() => {
+          const eta = etaToTask(s);
+          return eta
+            ? `<div class="faint" style="font-size:12px;margin-top:8px">
+                 ${eta.km.toFixed(1)} km away · roughly ${eta.minutes} min at this speed</div>`
+            : '';
+        })()}
       </div>` : ''}
 
     ${card ? `
@@ -352,6 +449,17 @@ async function renderDetail() {
   `;
 
   $('detail-close').addEventListener('click', () => selectStaff(app.selected));
+  const followBtn = $('follow-btn');
+  if (followBtn) {
+    followBtn.addEventListener('click', () => {
+      app.follow = app.follow === s.staff_id ? null : s.staff_id;
+      renderDetail();
+      if (app.follow) {
+        const marker = app.markers.get(app.follow);
+        if (marker) app.map.setView(marker.getLatLng(), Math.max(app.map.getZoom(), 16));
+      }
+    });
+  }
   const force = $('force-end');
   if (force) {
     force.addEventListener('click', async () => {
@@ -470,7 +578,7 @@ document.querySelectorAll('.tab').forEach((tab) => {
     if (tab.dataset.view === 'live') setTimeout(() => app.map.invalidateSize(), 60);
     if (tab.dataset.view === 'deliveries') loadTasks();
     if (tab.dataset.view === 'reports') runReport();
-    if (tab.dataset.view === 'setup') { loadStaffAdmin(); loadFenceAdmin(); loadSettings(); }
+    if (tab.dataset.view === 'setup') { loadStaffAdmin(); loadFenceAdmin(); loadSettings(); loadReleases(); }
     if (tab.dataset.view === 'replay') setTimeout(() => replayMap && replayMap.invalidateSize(), 60);
   });
 });
@@ -927,7 +1035,20 @@ const SETTING_LABELS = {
 
 async function loadSettings() {
   const { settings } = await Api.get('/api/admin/settings');
-  $('settings-form').innerHTML = Object.entries(SETTING_LABELS).map(([key, [before, after]]) => `
+  const zones = typeof Intl.supportedValuesOf === 'function'
+    ? Intl.supportedValuesOf('timeZone')
+    : [settings.timezone || 'UTC', 'UTC'];
+
+  $('settings-form').innerHTML = `
+    <div class="row" style="margin-bottom:16px;padding-bottom:14px;border-bottom:1px solid var(--line)">
+      <span class="grow" style="font-size:13px">Your working day follows</span>
+      <select id="set-timezone" style="width:200px">
+        ${zones.map((z) => `<option ${z === (settings.timezone || 'UTC') ? 'selected' : ''}>${esc(z)}</option>`).join('')}
+      </select>
+      <span class="faint" style="font-size:12px;width:190px">
+        so "today" means today here</span>
+    </div>` +
+    Object.entries(SETTING_LABELS).map(([key, [before, after]]) => `
     <div class="row" style="margin-bottom:11px">
       <span class="grow" style="font-size:13px">${before}</span>
       <input id="set-${key}" type="number" value="${settings[key]}" style="width:90px;text-align:right">
@@ -936,12 +1057,169 @@ async function loadSettings() {
     '<button class="btn btn-primary" id="set-save" style="margin-top:10px">Save rules</button>';
 
   $('set-save').addEventListener('click', async () => {
-    const payload = {};
+    const payload = { timezone: $('set-timezone').value };
     for (const key of Object.keys(SETTING_LABELS)) payload[key] = Number($(`set-${key}`).value);
     await Api.put('/api/admin/settings', payload);
     toast('Tracking rules updated', 'ok');
+    refreshBoard();
   });
 }
+
+/* ==========================================================================
+   App updates
+
+   Two kinds. The screens and logic are versioned by content, so deploying the
+   server publishes them and every phone picks them up on its own. A new native
+   build is only needed when the tracking service itself changes, and Android
+   always asks the driver before installing one.
+   ========================================================================== */
+async function loadReleases() {
+  const { releases, rollout } = await Api.get('/api/admin/releases');
+  const behindWeb = rollout.phones.filter((p) => p.seen && !p.web_current);
+  const behindApk = rollout.phones.filter((p) => p.seen && !p.apk_current);
+
+  $('releases').innerHTML = `
+    <div class="card" style="padding:14px;margin-bottom:14px">
+      <div class="spread">
+        <div>
+          <strong>Screens and logic</strong>
+          <div class="faint" style="font-size:12px;margin-top:3px">
+            Version <span class="mono">${esc(rollout.web_version)}</span> — published automatically
+            whenever this server is updated. Phones fetch it in the background and
+            switch over between shifts.
+          </div>
+        </div>
+        <span class="pill" style="color:${behindWeb.length ? 'var(--warn)' : 'var(--ok)'}">
+          ${rollout.reporting ? `${rollout.web_up_to_date}/${rollout.reporting} phones current` : 'no app phones yet'}
+        </span>
+      </div>
+      ${behindWeb.length ? `<div class="faint" style="font-size:12px;margin-top:9px">
+        Waiting to update: ${behindWeb.map((p) => esc(p.name)).join(', ')}</div>` : ''}
+    </div>
+
+    ${releases.length ? `
+      <table>
+        <thead><tr>
+          <th>Build</th><th>Published</th><th class="num">Size</th>
+          <th>Notes</th><th>Required</th><th></th>
+        </tr></thead>
+        <tbody>${releases.map((r, i) => `
+          <tr style="${r.enabled ? '' : 'opacity:.5'}">
+            <td>
+              <strong>${esc(r.version_name)}</strong>
+              <div class="faint mono" style="font-size:11px">code ${r.version_code}${i === 0 && r.enabled ? ' · latest' : ''}</div>
+            </td>
+            <td class="faint">${fmtDateTime(r.uploaded_at)}</td>
+            <td class="num faint">${(r.size / 1048576).toFixed(1)} MB</td>
+            <td class="faint" style="max-width:220px">${esc(r.notes || '—')}</td>
+            <td>
+              <label class="row" style="gap:6px;font-size:12px">
+                <input type="checkbox" style="width:auto" data-mandatory="${r.id}" ${r.mandatory ? 'checked' : ''}>
+                everyone
+              </label>
+            </td>
+            <td>
+              <button class="btn btn-ghost" style="padding:4px 9px" data-toggle="${r.id}">
+                ${r.enabled ? 'Withdraw' : 'Restore'}</button>
+              <button class="btn btn-ghost" style="padding:4px 9px" data-delrel="${r.id}">Delete</button>
+            </td>
+          </tr>`).join('')}
+        </tbody>
+      </table>
+      ${behindApk.length ? `<div class="faint" style="font-size:12px;margin-top:10px">
+        Still on an older build: ${behindApk.map((p) => esc(p.name)).join(', ')}</div>` : ''}`
+      : `<div class="empty">No builds uploaded.<br>
+           <span style="font-size:12.5px">Only needed when the tracking service changes —
+           day-to-day changes go out on their own.</span></div>`}
+  `;
+
+  $('releases').querySelectorAll('[data-mandatory]').forEach((el) => {
+    el.addEventListener('change', async () => {
+      await Api.patch(`/api/admin/releases/${el.dataset.mandatory}`, { mandatory: el.checked });
+      toast(el.checked ? 'Every phone will be asked to install this' : 'No longer required', 'ok');
+    });
+  });
+  $('releases').querySelectorAll('[data-toggle]').forEach((el) => {
+    el.addEventListener('click', async () => {
+      const row = releases.find((r) => r.id === Number(el.dataset.toggle));
+      await Api.patch(`/api/admin/releases/${row.id}`, { enabled: !row.enabled });
+      loadReleases();
+      toast(row.enabled ? 'Withdrawn — it will not be offered' : 'Restored', 'ok');
+    });
+  });
+  $('releases').querySelectorAll('[data-delrel]').forEach((el) => {
+    el.addEventListener('click', async () => {
+      if (!confirm('Delete this build? Phones already running it are unaffected.')) return;
+      await Api.del(`/api/admin/releases/${el.dataset.delrel}`);
+      loadReleases();
+    });
+  });
+}
+
+$('upload-apk').addEventListener('click', () => $('apk-file').click());
+
+$('apk-file').addEventListener('change', async (event) => {
+  const file = event.target.files && event.target.files[0];
+  event.target.value = '';
+  if (!file) return;
+
+  openModal(`
+    <h3>Publish a build</h3>
+    <p class="muted" style="margin:0 0 14px;font-size:13px">
+      ${esc(file.name)} · ${(file.size / 1048576).toFixed(1)} MB
+    </p>
+    <div class="row">
+      <div class="field grow"><label>Version name</label>
+        <input id="r-name" placeholder="1.1.0"></div>
+      <div class="field grow"><label>Version code</label>
+        <input id="r-code" type="number" placeholder="2"></div>
+    </div>
+    <p class="faint" style="font-size:11.5px;margin:-6px 0 12px">
+      Both are in <span class="mono">mobile/android/app/build.gradle</span>. The code must go up
+      by one each time, or phones will not see it as newer.</p>
+    <div class="field"><label>What changed (drivers see this)</label>
+      <input id="r-notes" placeholder="Faster location updates"></div>
+    <label class="row" style="font-size:13px;margin-bottom:6px">
+      <input type="checkbox" id="r-mandatory" style="width:auto"> Require everyone to install it
+    </label>
+    <div class="modal-actions">
+      <button class="btn" id="r-cancel">Cancel</button>
+      <button class="btn btn-primary" id="r-publish">Publish</button>
+    </div>
+    <p id="r-status" class="faint" style="font-size:12px;margin:10px 0 0"></p>
+  `);
+
+  $('r-cancel').addEventListener('click', closeModal);
+  $('r-publish').addEventListener('click', async () => {
+    const name = $('r-name').value.trim();
+    const code = $('r-code').value.trim();
+    if (!name || !code) return toast('Version name and code are both needed', 'err');
+
+    $('r-publish').disabled = true;
+    $('r-status').textContent = 'Uploading…';
+    try {
+      const query = new URLSearchParams({
+        versionName: name, versionCode: code,
+        notes: $('r-notes').value.trim(),
+        mandatory: $('r-mandatory').checked ? '1' : '0'
+      });
+      const res = await fetch(`/api/admin/releases?${query}`, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/octet-stream' },
+        body: file
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Upload failed');
+      closeModal();
+      loadReleases();
+      toast(`Version ${data.release.version_name} published`, 'ok');
+    } catch (err) {
+      $('r-status').textContent = err.message;
+      $('r-publish').disabled = false;
+    }
+  });
+});
 
 /* ==========================================================================
    Modal

@@ -6,8 +6,7 @@
  */
 const { all, get } = require('./db');
 const { secondsBetween, iso } = require('./tracking');
-
-const dayBounds = (date) => [`${date} 00:00:00`, `${date} 23:59:59`];
+const { dayBounds, localDate } = require('./time');
 
 /** Seconds of shift worked on `date`, clipped to that day. */
 function shiftSeconds(staffId, date) {
@@ -57,8 +56,9 @@ function scorecard(staffId, date) {
 
   const tasks = all(
     `SELECT status, due_by, completed_at, started_at FROM tasks
-     WHERE staff_id = ? AND (date(completed_at) = ? OR (completed_at IS NULL AND date(created_at) = ?))`,
-    staffId, date, date
+     WHERE staff_id = ?
+       AND ((completed_at BETWEEN ? AND ?) OR (completed_at IS NULL AND created_at BETWEEN ? AND ?))`,
+    staffId, from, to, from, to
   );
   const delivered = tasks.filter((t) => t.status === 'delivered').length;
   const failed = tasks.filter((t) => t.status === 'failed').length;
@@ -166,8 +166,8 @@ function trail(staffId, date) {
   const deliveries = all(
     `SELECT id, reference, customer, address, lat, lng, completed_lat, completed_lng, status,
             completed_at, distance_from_customer_m, receiver_name, failure_reason
-     FROM tasks WHERE staff_id = ? AND date(completed_at) = ? ORDER BY completed_at`,
-    staffId, date
+     FROM tasks WHERE staff_id = ? AND completed_at BETWEEN ? AND ? ORDER BY completed_at`,
+    staffId, from, to
   );
   return { staff: get('SELECT id, code, name FROM staff WHERE id = ?', staffId), date, points, stops, deliveries };
 }

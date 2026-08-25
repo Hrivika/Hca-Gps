@@ -16,6 +16,7 @@ const { DatabaseSync } = require('node:sqlite');
 
 fs.mkdirSync(config.dataDir, { recursive: true });
 fs.mkdirSync(config.uploadDir, { recursive: true });
+fs.mkdirSync(config.releaseDir, { recursive: true });
 
 const db = new DatabaseSync(config.dbFile);
 db.exec('PRAGMA journal_mode = WAL');
@@ -189,6 +190,23 @@ CREATE TABLE IF NOT EXISTS devices (
   reported_at              TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
+-- Published app builds. The web layer is versioned by content hash and needs
+-- no row here; this is for the APKs, which carry native changes.
+CREATE TABLE IF NOT EXISTS releases (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  kind         TEXT NOT NULL DEFAULT 'apk',
+  version_code INTEGER NOT NULL,
+  version_name TEXT NOT NULL,
+  filename     TEXT NOT NULL,
+  sha256       TEXT NOT NULL,
+  size         INTEGER NOT NULL,
+  notes        TEXT,
+  mandatory    INTEGER NOT NULL DEFAULT 0,
+  enabled      INTEGER NOT NULL DEFAULT 1,
+  uploaded_at  TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_releases_code ON releases(kind, version_code);
+
 CREATE TABLE IF NOT EXISTS settings (
   key   TEXT PRIMARY KEY,
   value TEXT NOT NULL
@@ -215,6 +233,9 @@ function addColumnIfMissing(table, column, definition) {
 
 // Lets a repeated condition (a phone with the same fault) be reported once.
 addColumnIfMissing('alerts', 'dedupe_key', 'TEXT');
+// Which web bundle each phone is actually running.
+addColumnIfMissing('devices', 'web_version', 'TEXT');
+addColumnIfMissing('devices', 'version_code', 'INTEGER');
 db.exec('CREATE INDEX IF NOT EXISTS idx_alerts_dedupe ON alerts(staff_id, dedupe_key, created_at)');
 
 /* ------------------------------------------------------------------ *

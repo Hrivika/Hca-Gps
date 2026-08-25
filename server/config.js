@@ -15,6 +15,9 @@ module.exports = {
   publicDir: path.join(root, 'public'),
   dataDir: process.env.DATA_DIR || path.join(root, 'data'),
   uploadDir: process.env.UPLOAD_DIR || path.join(root, 'data', 'uploads'),
+  releaseDir: process.env.RELEASE_DIR || path.join(root, 'data', 'releases'),
+  // Used when an update bundle needs to tell a phone where this server lives.
+  publicUrl: process.env.PUBLIC_URL || '',
   dbFile: process.env.DB_FILE || path.join(root, 'data', 'hca-gps.db'),
 
   // Secret for signing session tokens. Generated + persisted on first boot if unset.
@@ -22,6 +25,9 @@ module.exports = {
   sessionDays: 30,
 
   defaults: {
+    // Which clock "today" follows. Anything the system knows, e.g. Asia/Kolkata.
+    timezone: process.env.TZ_NAME || 'UTC',
+
     // --- Movement / stop detection -------------------------------------
     // A staff member is "stopped" while their pings stay inside this radius.
     stop_radius_m: 60,

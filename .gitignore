@@ -4,6 +4,7 @@ data/*.db-journal
 data/*.db-wal
 data/*.db-shm
 data/uploads/
+data/releases/
 .env
 .DS_Store
 *.log

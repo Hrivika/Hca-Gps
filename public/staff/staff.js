@@ -33,6 +33,126 @@ const Native = {
 };
 
 const isNative = Native.available();
+
+/* ==========================================================================
+   Over-the-air updates
+
+   The screens and logic can be replaced without anybody reinstalling
+   anything. A new version is fetched quietly in the background and switched to
+   when the driver is not busy — never in the middle of a delivery. Native
+   changes still need a new build, which is offered here rather than chased
+   over the phone.
+   ========================================================================== */
+const Updater = {
+  plugin() {
+    return window.Capacitor && window.Capacitor.Plugins ? window.Capacitor.Plugins.HcaUpdater : null;
+  },
+  available() { return isNative && !!this.plugin(); },
+  async call(method, args) {
+    const plugin = this.plugin();
+    if (!plugin || typeof plugin[method] !== 'function') return null;
+    try { return await plugin[method](args || {}); }
+    catch (err) { console.warn('updater ' + method, err); return null; }
+  },
+  info() { return this.call('info'); },
+  check(download) { return this.call('check', { download: download !== false }); },
+  applyPending() { return this.call('applyPending'); },
+  installApk(build) { return this.call('installApk', { url: build.url, sha256: build.sha256 }); },
+
+  /**
+   * Tells the phone this version started properly. Until this is called the
+   * update is on probation, and a version that never gets here is rolled back
+   * on its own.
+   */
+  markLaunchOk() { return this.call('markLaunchOk'); }
+};
+
+let pendingBuild = null;
+
+async function checkForUpdates() {
+  if (!Updater.available()) return;
+  const result = await Updater.check(true);
+  if (!result || !result.checked) return;
+
+  pendingBuild = result.apkUpdate || null;
+
+  if (pendingBuild && pendingBuild.mandatory) {
+    $('must-update-notes').textContent = pendingBuild.notes
+      || 'Your manager has released a version that everyone needs to be on.';
+    $('must-update').hidden = false;
+    return;
+  }
+
+  renderUpdateCard(result);
+}
+
+function renderUpdateCard(result) {
+  const card = $('update-card');
+  const button = $('update-btn');
+
+  if (pendingBuild) {
+    $('update-title').textContent = `New version ${pendingBuild.versionName}`;
+    $('update-sub').textContent = pendingBuild.notes || 'Tap Update to install it.';
+    button.textContent = 'Update';
+    button.onclick = () => installBuild(pendingBuild);
+    card.hidden = false;
+    return;
+  }
+
+  if (result && result.webUpdateReady) {
+    $('update-title').textContent = 'Update ready';
+    // Reloading mid-delivery would be unforgivable, so during a shift it waits.
+    if (state.shift) {
+      $('update-sub').textContent = 'It will be applied when your shift ends.';
+      button.hidden = true;
+    } else {
+      $('update-sub').textContent = 'Takes a second, and nothing is lost.';
+      button.hidden = false;
+      button.textContent = 'Apply';
+      button.onclick = async () => {
+        button.disabled = true;
+        const applied = await Updater.applyPending();
+        if (!applied || !applied.applied) { button.disabled = false; toast('Could not apply the update', 'err'); }
+      };
+    }
+    card.hidden = false;
+    return;
+  }
+
+  card.hidden = true;
+}
+
+async function installBuild(build) {
+  const status = $('must-update-status');
+  const button = $('must-update').hidden ? $('update-btn') : $('must-update-btn');
+  button.disabled = true;
+  if (!$('must-update').hidden) status.textContent = 'Downloading…';
+  else toast('Downloading the update…');
+
+  const result = await Updater.installApk(build);
+  button.disabled = false;
+  if (result && result.started) {
+    if (status) status.textContent = 'Follow the prompt on screen to finish installing.';
+    return;
+  }
+  const problem = (result && result.problem) || 'The update could not be downloaded';
+  if (status) status.textContent = problem;
+  toast(problem, 'err');
+}
+
+/** What the manager sees about this phone, including which version it runs. */
+async function reportDevice() {
+  if (!isNative) return;
+  const [status, info] = await Promise.all([Native.status(), Updater.info()]);
+  if (!status) return;
+  try {
+    await Api.post('/api/staff/device', {
+      ...status,
+      webVersion: (info && info.webVersion) || '',
+      versionCode: (info && info.versionCode) || 0
+    });
+  } catch { /* reported again on the next pass */ }
+}
 const state = {
   staff: null,
   shift: null,
@@ -85,7 +205,7 @@ const Tracker = {
         $('gps-bar').hidden = false;
         return;
       }
-      Native.report();
+      reportDevice();
     }
 
     if (!('geolocation' in navigator)) {
@@ -142,7 +262,7 @@ const Tracker = {
 
     const speedKmh = Number.isFinite(c.speed) && c.speed !== null ? Math.max(0, c.speed * 3.6) : null;
     const moving = speedKmh !== null && speedKmh >= (state.settings.moving_speed_kmh || 6);
-    const minGap = moving ? 15000 : 60000;
+    const minGap = moving ? 10000 : 60000;
     const movedFar = this.lastSent
       ? haversine(this.lastSent.lat, this.lastSent.lng, c.latitude, c.longitude) > 25
       : true;
@@ -354,7 +474,7 @@ function renderSetup() {
       el.disabled = true;
       await Native.call(el.dataset.setup);
       // Settings screens hand control back later, so re-check on return too.
-      setTimeout(async () => { await refreshSetup(); Native.report(); el.disabled = false; }, 600);
+      setTimeout(async () => { await refreshSetup(); reportDevice(); el.disabled = false; }, 600);
     });
   });
 }
@@ -380,7 +500,7 @@ async function signIn(event) {
     });
     Api.setToken(res.token);
     await boot();
-    if (isNative) { await refreshSetup(); Native.report(); }
+    if (isNative) { await refreshSetup(); reportDevice(); }
   } catch (err) {
     error.textContent = err.message;
     error.hidden = false;
@@ -410,6 +530,7 @@ async function toggleShift() {
       await Api.post('/api/staff/shift/end', currentPosition());
       Tracker.stop();
       toast('Shift ended. Have a good evening.', 'ok');
+      setTimeout(checkForUpdates, 1500);
     } else {
       if (isNative) {
         const status = await refreshSetup();
@@ -719,7 +840,9 @@ async function boot() {
     $('main').hidden = false;
     Tracker.load();
     Tracker.paint();
-    if (isNative) { await refreshSetup(); Native.report(); }
+    if (isNative) { await refreshSetup(); reportDevice(); }
+    // Give the app a moment to settle before using the connection for updates.
+    if (Updater.available()) setTimeout(checkForUpdates, 8000);
   } catch (err) {
     if (err.status === 401) { Api.setToken(null); $('login').hidden = false; }
     else toast(err.message, 'err');
@@ -731,6 +854,8 @@ $('shift-btn').addEventListener('click', toggleShift);
 $('break-btn').addEventListener('click', toggleBreak);
 $('logout').addEventListener('click', () => { if (confirm('Sign out?')) signOut(); });
 $('sheet').addEventListener('click', (e) => { if (e.target.id === 'sheet') closeSheet(); });
+
+$('must-update-btn').addEventListener('click', () => { if (pendingBuild) installBuild(pendingBuild); });
 
 window.addEventListener('online', () => Tracker.flush());
 window.addEventListener('offline', () => Tracker.paint());
@@ -745,10 +870,20 @@ document.addEventListener('visibilitychange', () => {
 setInterval(() => { if (state.staff) refresh().catch(() => {}); }, 45000);
 
 // Keep the manager's view of this phone's setup current through the day.
-if (isNative) setInterval(() => { if (state.staff) { refreshSetup(); Native.report(); } }, 300000);
+if (isNative) setInterval(() => { if (state.staff) { refreshSetup(); reportDevice(); } }, 300000);
+
+// Look for a new version every half hour, and again whenever a shift ends —
+// that is the natural moment to switch over.
+if (Updater.available()) setInterval(checkForUpdates, 1800000);
 
 if ('serviceWorker' in navigator && !isNative) {
   navigator.serviceWorker.register('/staff/sw.js').catch(() => {});
 }
 
 boot();
+
+// Reaching this line means this version of the app loaded and ran. Until it is
+// reported, a freshly downloaded version is on probation and will be rolled
+// back automatically — which is what makes it safe to push code to phones that
+// are already out on deliveries.
+if (Updater.available()) Updater.markLaunchOk();

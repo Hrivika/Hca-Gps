@@ -462,6 +462,195 @@ describe('background tracking from the app', () => {
 });
 
 /* ------------------------------------------------------------------ */
+describe('the working day follows the business, not UTC', () => {
+  const time = require('../server/time');
+  const reports = require('../server/reports');
+  let nightId;
+
+  before(() => {
+    run('INSERT INTO staff (code, name, pin_hash) VALUES (?, ?, ?)',
+      'T02', 'Night Driver', auth.hashPassword('4321'));
+    nightId = get("SELECT id FROM staff WHERE code = 'T02'").id;
+  });
+
+  test('a day is bounded by the local clock, not the UTC one', () => {
+    setSetting('timezone', 'Asia/Kolkata');
+    const [from, to] = time.dayBounds('2026-03-10');
+    // India is 5h30m ahead, so its day starts at 18:30 UTC the evening before.
+    assert.equal(from, '2026-03-09 18:30:00');
+    assert.equal(to, '2026-03-10 18:29:59');
+
+    setSetting('timezone', 'UTC');
+    assert.deepEqual(time.dayBounds('2026-03-10'), ['2026-03-10 00:00:00', '2026-03-10 23:59:59']);
+  });
+
+  test('an unknown zone is refused rather than silently shifting every date', async () => {
+    const res = await asManager('PUT', '/api/admin/settings', { timezone: 'Mars/Olympus' });
+    assert.equal(res.status, 400);
+    assert.match(res.data.error, /not a time zone/);
+  });
+
+  test('a shift that crosses UTC midnight is counted once, in full', () => {
+    setSetting('timezone', 'Asia/Kolkata');
+    const today = time.localDate();
+    const [from] = time.dayBounds(today);
+
+    // Four hours starting an hour into the local day — which, for India,
+    // straddles UTC midnight.
+    const start = new Date(Date.parse(from + 'Z') + 60 * 60 * 1000);
+    const end = new Date(start.getTime() + 4 * 60 * 60 * 1000);
+    const stamp = (d) => d.toISOString().replace('T', ' ').slice(0, 19);
+    run('INSERT INTO shifts (staff_id, started_at, ended_at, distance_m) VALUES (?, ?, ?, ?)',
+      nightId, stamp(start), stamp(end), 42000);
+
+    const card = reports.scorecard(nightId, today);
+    assert.ok(Math.abs(card.shift_seconds - 4 * 3600) < 60,
+      `the whole shift should count once (got ${(card.shift_seconds / 3600).toFixed(2)}h)`);
+    assert.equal(card.distance_km, 42);
+
+    // Under UTC the same shift is sliced at midnight and reads as much shorter.
+    setSetting('timezone', 'UTC');
+    const utcCard = reports.scorecard(nightId, time.localDate());
+    assert.ok(utcCard.shift_seconds < card.shift_seconds,
+      'this is the behaviour the setting exists to correct');
+
+    setSetting('timezone', 'UTC');
+  });
+});
+
+/* ------------------------------------------------------------------ */
+describe('sending updates to phones in the field', () => {
+  let webVersion;
+
+  test('the app is told which version it should be running', async () => {
+    const res = await asStaff('GET', '/api/app/manifest?web=wnothing&code=1');
+    assert.equal(res.status, 200);
+    assert.match(res.data.web.version, /^w[0-9a-f]{11}$/);
+    assert.equal(res.data.web.update, true, 'a phone on an old bundle needs the new one');
+    assert.match(res.data.web.sha256, /^[0-9a-f]{64}$/);
+    webVersion = res.data.web.version;
+  });
+
+  test('a phone already up to date is told to do nothing', async () => {
+    const res = await asStaff('GET', `/api/app/manifest?web=${webVersion}&code=1`);
+    assert.equal(res.data.web.update, false);
+  });
+
+  test('a freshly installed phone is not made to re-download what it shipped with', async () => {
+    // The APK carries a stamped version; reporting it must count as current.
+    const webbundle = require('../server/webbundle');
+    const builtIn = webbundle.files('').find((f) => f.name === 'server-config.js').data.toString();
+    const stamped = /HCA_WEB_VERSION = "([^"]+)"/.exec(builtIn)[1];
+    const res = await asStaff('GET', `/api/app/manifest?web=${stamped}&code=1`);
+    assert.equal(res.data.web.update, false,
+      'a new install already has the current bundle inside it');
+  });
+
+  test('the bundle downloads and matches the checksum it advertised', async () => {
+    const res = await fetch(base + '/api/app/web.zip', { headers: { Authorization: `Bearer ${staffToken}` } });
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get('x-bundle-version'), webVersion);
+
+    const body = Buffer.from(await res.arrayBuffer());
+    const digest = require('node:crypto').createHash('sha256').update(body).digest('hex');
+    assert.equal(digest, res.headers.get('x-bundle-sha256'), 'the delivered bytes must match the checksum');
+    assert.equal(body.subarray(0, 2).toString(), 'PK', 'should be a zip archive');
+    assert.ok(body.length > 5000);
+  });
+
+  test('the version changes when the app changes, and only then', async () => {
+    const webbundle = require('../server/webbundle');
+    const before = webbundle.currentVersion();
+    assert.equal(webbundle.currentVersion(), before, 'the same files must give the same version');
+
+    // A version that moved with the file order or the server address would
+    // make every phone download the bundle it already has, over and over.
+    assert.equal(webbundle.version(webbundle.files('').reverse()), before,
+      'the version must not depend on the order of the files');
+    assert.equal(webbundle.version(webbundle.files('https://elsewhere.example')), before,
+      'the version must not depend on which server it is built for');
+
+    const stamped = webbundle.files('').find((f) => f.name === 'server-config.js').data.toString();
+    assert.ok(stamped.includes(`"${before}"`),
+      'the bundle must carry its own version, so a phone knows what it is running');
+
+    const staffJs = path.join(__dirname, '..', 'public', 'staff', 'staff.js');
+    const original = fs.readFileSync(staffJs);
+    try {
+      fs.writeFileSync(staffJs, Buffer.concat([original, Buffer.from('\n// a change\n')]));
+      assert.notEqual(webbundle.currentVersion(), before, 'changing the app must publish a new version');
+    } finally {
+      fs.writeFileSync(staffJs, original);
+    }
+    assert.equal(webbundle.currentVersion(), before, 'reverting must restore the old version');
+  });
+
+  test('the running version of every phone is visible to the manager', async () => {
+    const res = await asManager('GET', '/api/admin/releases');
+    assert.equal(res.status, 200);
+    const mine = res.data.rollout.phones.find((p) => p.id === staffId);
+    assert.ok(mine, 'the driver should appear in the rollout');
+    assert.equal(mine.web_version, webVersion);
+    assert.equal(mine.web_current, true);
+  });
+
+  test('a new build is published and offered to older phones', async () => {
+    // A minimal file that passes the "is this actually an APK" check.
+    const fakeApk = Buffer.concat([Buffer.from('PK\x03\x04'), Buffer.alloc(4000, 7)]);
+    const upload = await fetch(
+      base + '/api/admin/releases?versionCode=2&versionName=1.1.0&notes=' + encodeURIComponent('Faster location updates'),
+      { method: 'POST', headers: { Cookie: managerCookie, 'Content-Type': 'application/octet-stream' }, body: fakeApk }
+    );
+    assert.equal(upload.status, 201);
+    const release = (await upload.json()).release;
+    assert.equal(release.version_code, 2);
+    assert.equal(release.version_name, '1.1.0');
+
+    const onOld = await asStaff('GET', '/api/app/manifest?web=' + webVersion + '&code=1');
+    assert.equal(onOld.data.apk.update, true, 'a phone on version 1 should be offered version 2');
+    assert.equal(onOld.data.apk.notes, 'Faster location updates');
+    assert.equal(onOld.data.apk.mandatory, false);
+
+    const onNew = await asStaff('GET', '/api/app/manifest?web=' + webVersion + '&code=2');
+    assert.equal(onNew.data.apk.update, false, 'a phone already on version 2 should not be prompted');
+
+    const download = await fetch(base + onOld.data.apk.url, { headers: { Authorization: `Bearer ${staffToken}` } });
+    assert.equal(download.status, 200);
+    const bytes = Buffer.from(await download.arrayBuffer());
+    assert.equal(require('node:crypto').createHash('sha256').update(bytes).digest('hex'), release.sha256);
+  });
+
+  test('a build can be made mandatory, and withdrawn', async () => {
+    const list = await asManager('GET', '/api/admin/releases');
+    const release = list.data.releases[0];
+
+    await asManager('PATCH', `/api/admin/releases/${release.id}`, { mandatory: true });
+    let manifest = await asStaff('GET', '/api/app/manifest?code=1');
+    assert.equal(manifest.data.apk.mandatory, true);
+
+    // Withdrawing a bad build must stop it being offered at all.
+    await asManager('PATCH', `/api/admin/releases/${release.id}`, { enabled: false });
+    manifest = await asStaff('GET', '/api/app/manifest?code=1');
+    assert.equal(manifest.data.apk, null, 'a withdrawn build must not be offered');
+
+    await asManager('PATCH', `/api/admin/releases/${release.id}`, { enabled: true, mandatory: false });
+  });
+
+  test('something that is not an APK is refused', async () => {
+    const res = await fetch(base + '/api/admin/releases?versionCode=9&versionName=9.0',
+      { method: 'POST', headers: { Cookie: managerCookie }, body: Buffer.from('this is not an apk') });
+    assert.equal(res.status, 400);
+  });
+
+  test('updates are not served to anyone who is not signed in', async () => {
+    assert.equal((await call('GET', '/api/app/manifest')).status, 401);
+    assert.equal((await call('GET', '/api/app/web.zip')).status, 401);
+    assert.equal((await call('GET', '/api/admin/releases')).status, 401);
+    assert.equal((await asStaff('GET', '/api/admin/releases')).status, 401);
+  });
+});
+
+/* ------------------------------------------------------------------ */
 describe('ending the day', () => {
   test('ending the shift closes the open stop and stops tracking', async () => {
     const res = await asStaff('POST', '/api/staff/shift/end', DEPOT);

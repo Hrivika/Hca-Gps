@@ -94,14 +94,17 @@ function record(staffId, report) {
     needs_autostart: bool(report.needsAutostartSetup),
     service_running: bool(report.serviceRunning),
     queued: Number.isFinite(Number(report.queued)) ? Number(report.queued) : 0,
-    last_error: report.lastError || null
+    last_error: report.lastError || null,
+    web_version: report.webVersion || null,
+    version_code: Number.isFinite(Number(report.versionCode)) ? Number(report.versionCode) : null
   };
 
   run(
     `INSERT INTO devices (staff_id, platform, manufacturer, model, os_version, sdk_int, app_version,
         location_permission, background_permission, notifications_permission, location_services,
-        battery_unrestricted, needs_autostart, service_running, queued, last_error, reported_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
+        battery_unrestricted, needs_autostart, service_running, queued, last_error,
+        web_version, version_code, reported_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
      ON CONFLICT(staff_id) DO UPDATE SET
         platform = excluded.platform, manufacturer = excluded.manufacturer, model = excluded.model,
         os_version = excluded.os_version, sdk_int = excluded.sdk_int, app_version = excluded.app_version,
@@ -112,10 +115,14 @@ function record(staffId, report) {
         battery_unrestricted = excluded.battery_unrestricted,
         needs_autostart = excluded.needs_autostart,
         service_running = excluded.service_running, queued = excluded.queued,
-        last_error = excluded.last_error, reported_at = datetime('now')`,
+        last_error = excluded.last_error,
+        web_version = COALESCE(excluded.web_version, devices.web_version),
+        version_code = COALESCE(excluded.version_code, devices.version_code),
+        reported_at = datetime('now')`,
     staffId, row.platform, row.manufacturer, row.model, row.os_version, row.sdk_int, row.app_version,
     row.location_permission, row.background_permission, row.notifications_permission, row.location_services,
-    row.battery_unrestricted, row.needs_autostart, row.service_running, row.queued, row.last_error
+    row.battery_unrestricted, row.needs_autostart, row.service_running, row.queued, row.last_error,
+    row.web_version, row.version_code
   );
 
   const device = forStaff(staffId);

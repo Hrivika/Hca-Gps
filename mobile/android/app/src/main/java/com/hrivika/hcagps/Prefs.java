@@ -70,6 +70,57 @@ final class Prefs {
         prefs.edit().putString("last_error", value == null ? "" : value).apply();
     }
 
+    /* ---------------------------- updates ---------------------------- */
+
+    /** The bundle the app is running now, or empty for the one inside the APK. */
+    String activeBundle() {
+        return prefs.getString("active_bundle", "");
+    }
+
+    /** Downloaded and waiting to be switched to at the next launch. */
+    String pendingBundle() {
+        return prefs.getString("pending_bundle", "");
+    }
+
+    /**
+     * False between activating a bundle and the app confirming it started
+     * properly. A bundle still unconfirmed at the next launch is treated as
+     * broken and rolled back.
+     */
+    boolean bundleConfirmed() {
+        return prefs.getBoolean("bundle_confirmed", true);
+    }
+
+    /** Versions that failed to start, so a bad build is never retried. */
+    java.util.Set<String> rejectedBundles() {
+        return new java.util.HashSet<>(prefs.getStringSet("rejected_bundles", new java.util.HashSet<String>()));
+    }
+
+    void setActiveBundle(String version) {
+        prefs.edit().putString("active_bundle", version == null ? "" : version).apply();
+    }
+
+    void setPendingBundle(String version) {
+        prefs.edit().putString("pending_bundle", version == null ? "" : version).apply();
+    }
+
+    void setBundleConfirmed(boolean value) {
+        prefs.edit().putBoolean("bundle_confirmed", value).apply();
+    }
+
+    void rejectBundle(String version) {
+        if (version == null || version.isEmpty()) {
+            return;
+        }
+        java.util.Set<String> rejected = rejectedBundles();
+        rejected.add(version);
+        // Keep the list from growing without bound over the app's lifetime.
+        while (rejected.size() > 20) {
+            rejected.remove(rejected.iterator().next());
+        }
+        prefs.edit().putStringSet("rejected_bundles", rejected).apply();
+    }
+
     void clearSession() {
         prefs.edit().remove("token").remove("tracking").apply();
     }

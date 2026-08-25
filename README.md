@@ -22,7 +22,9 @@ There are two apps and one server:
 
 The staff app runs in a phone browser, and as an **Android app that keeps
 reporting with the screen off and the phone in a pocket** — see
-[mobile/README.md](mobile/README.md) to build it.
+[mobile/README.md](mobile/README.md) to build it. Once drivers have the app,
+changes reach them **over the air**: deploying this server publishes a new
+version, and phones pick it up on their own.
 
 ---
 
@@ -141,8 +143,33 @@ hard-coded.
 
 ---
 
+## Sending changes to phones already in the field
+
+Drivers get the app as an APK file, but they only install it once. After that:
+
+- **Changes to the screens and logic go out on their own.** Deploy this server
+  and every phone picks the new version up within the hour, switching over
+  between shifts. The version is a hash of the app's own files, so there is no
+  number to remember to bump.
+- **A new native build** is only needed when the tracking service or a
+  permission changes, and is offered to drivers rather than forced:
+  `cd mobile && npm run publish -- --bump --notes "..."`.
+
+A bad release cannot strand you. A newly downloaded version has 25 seconds to
+report that it started properly; if it does not, the phone reverts to the last
+version that worked and refuses that one from then on — no need to reach a
+driver who is halfway across the city.
+
+**Team & setup → App updates** shows which phone is running which version.
+Full detail in [mobile/README.md](mobile/README.md).
+
+---
+
 ## Setting it up for your own business
 
+0. **Set your working day.** *Team & setup → Tracking rules → Your working day
+   follows*. Reports are cut on this clock, so a shift that runs past midnight
+   UTC still counts as one day.
 1. **Add your depot.** *Team & setup → Add zone*. Right-click your warehouse in
    Google Maps to copy its coordinates. Time spent inside it then counts as work
    instead of idling.
@@ -188,6 +215,9 @@ it holds everything.
 | `SESSION_SECRET` | generated and stored on first run | signs login tokens |
 | `ADMIN_EMAIL` / `ADMIN_PASSWORD` | `manager@hca.local` / `hca12345` | first manager account |
 | `DEMO_LAT` / `DEMO_LNG` / `DEMO_DEPOT` | Delhi | where the demo data is centred |
+| `TZ_NAME` | `Asia/Kolkata` after seeding | which clock the working day follows |
+| `PUBLIC_URL` | taken from the request | the address baked into update bundles |
+| `ALLOWED_ORIGINS` | app origins only | extra origins allowed to call the API |
 
 The dashboard draws maps with OpenStreetMap tiles, so the manager's browser
 needs internet access. To use your own tile server, run
@@ -264,6 +294,8 @@ the login endpoints.
 | `POST /api/staff/tasks/:id/status` | `started` \| `arrived` \| `delivered` \| `failed` |
 | `POST /api/staff/device` | how the phone is configured, for the health warnings |
 | `GET /api/staff/me/scorecard` | the driver's own figures |
+| `GET /api/app/manifest` | which version this phone should be running |
+| `GET /api/app/web.zip` | the current app bundle |
 
 **Manager**
 
@@ -279,6 +311,7 @@ the login endpoints.
 | `GET /api/reports/staff/:id?date=` | one driver's scorecard |
 | `GET /api/reports/trail/:id?date=` | breadcrumb trail for route replay |
 | `GET /api/reports/range.csv?from=&to=` | CSV export |
+| `GET/POST/PATCH /api/admin/releases` | published builds and who is running what |
 
 ---
 
@@ -290,7 +323,11 @@ server/
   tracking.js     the engine: stops, idle classification, alerts
   deliveries.js   completing a delivery (shared by the app and the simulator)
   devices.js      whether a driver's phone can actually track in the background
+  releases.js     publishing new versions to phones in the field
+  webbundle.js    packaging the app; the APK and the update come from here
+  zip.js          a small archiver, so the packaging needs no dependency
   reports.js      scorecards, trails, CSV
+  time.js         days in the business's own time zone
   db.js           schema, settings and migrations
   geo.js          distance and bearing maths
   simulate.js     generates a believable day of field work
@@ -299,7 +336,7 @@ public/
   admin/          the dashboard
 mobile/           the Android app: background tracking that survives a locked screen
 test/
-  e2e.test.js     35 tests against the real HTTP API
+  e2e.test.js     48 tests against the real HTTP API
 ```
 
 Maps use [Leaflet](https://leafletjs.com) (BSD-2-Clause), vendored in
